@@ -9,7 +9,6 @@ from core.undo_manager import UndoManager, Command
 from core.logger import logger
 import copy
 import unicodedata
-import pymupdf
 from data.reference_data import NAME_ALIASES
 from logic.matching_service import MatchingService
 
@@ -874,6 +873,7 @@ class DutyService:
                 return t_map[matches[0][0]]
             return None
 
+        import pymupdf
         assignments: List[Assignment] = []
         doc = pymupdf.open(pdf_path)
         day_names_upper = set(day_map.keys())

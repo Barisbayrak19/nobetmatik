@@ -377,13 +377,13 @@ class DutyLogDialog(ctk.CTkToplevel):
 
         try:
             notes = self.txt_notes.get("1.0", tk.END).strip()
-            self.export_service.export_daily_duty_log_pdf(
+            saved_path = self.export_service.export_daily_duty_log_pdf(
                 date_str=self.selected_date.isoformat(),
                 output_path=Path(out_path),
                 custom_notes=notes,
                 include_full_week=False
             )
-            self._notify_success(out_path)
+            self._notify_success(str(saved_path))
         except Exception as e:
             logger.error(f"Nöbet defteri PDF çıktısı hatası: {e}", exc_info=True)
             messagebox.showerror("Hata", f"PDF belgesi oluşturulurken hata oluştu:\n{e}", parent=self)
@@ -406,13 +406,13 @@ class DutyLogDialog(ctk.CTkToplevel):
 
         try:
             notes = self.txt_notes.get("1.0", tk.END).strip()
-            self.export_service.export_daily_duty_log_pdf(
+            saved_path = self.export_service.export_daily_duty_log_pdf(
                 date_str=self.selected_date.isoformat(),
                 output_path=Path(out_path),
                 custom_notes=notes,
                 include_full_week=True
             )
-            self._notify_success(out_path)
+            self._notify_success(str(saved_path))
         except Exception as e:
             logger.error(f"Haftalık nöbet defteri PDF hatası: {e}", exc_info=True)
             messagebox.showerror("Hata", f"PDF belgesi oluşturulurken hata oluştu:\n{e}", parent=self)

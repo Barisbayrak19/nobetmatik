@@ -606,14 +606,14 @@ class AttendanceDialog(tk.Toplevel):
 
         try:
             title = f"PERSONEL DEVAM-DEVAMSIZLIK TAKİP ÇİZELGESİ ({m_str})" if m_str != "Tümü" else "PERSONEL DEVAM-DEVAMSIZLIK TAKİP ÇİZELGESİ"
-            self.export_service.export_attendance_excel(
+            saved_path = self.export_service.export_attendance_excel(
                 records=self.records,
                 output_path=Path(out_path),
                 title=title
             )
-            messagebox.showinfo("Başarılı", f"Excel çizelgesi oluşturuldu:\n{out_path}", parent=self)
+            messagebox.showinfo("Başarılı", f"Excel çizelgesi oluşturuldu:\n{saved_path}", parent=self)
             if os.name == "nt":
-                os.startfile(out_path)
+                os.startfile(str(saved_path))
         except Exception as e:
             logger.error(f"Devam takip Excel çıktısı alınırken hata: {e}", exc_info=True)
             messagebox.showerror("Hata", f"Excel belgesi oluşturulamadı:\n{e}", parent=self)
@@ -637,14 +637,14 @@ class AttendanceDialog(tk.Toplevel):
 
         try:
             title = f"PERSONEL DEVAM TAKİP ÇİZELGESİ ({m_str})" if m_str != "Tümü" else "PERSONEL DEVAM TAKİP ÇİZELGESİ"
-            self.export_service.export_attendance_pdf(
+            saved_path = self.export_service.export_attendance_pdf(
                 records=self.records,
                 output_path=Path(out_path),
                 title=title
             )
-            messagebox.showinfo("Başarılı", f"PDF belgesi oluşturuldu:\n{out_path}", parent=self)
+            messagebox.showinfo("Başarılı", f"PDF belgesi oluşturuldu:\n{saved_path}", parent=self)
             if os.name == "nt":
-                os.startfile(out_path)
+                os.startfile(str(saved_path))
         except Exception as e:
             logger.error(f"Devam takip PDF çıktısı alınırken hata: {e}", exc_info=True)
             messagebox.showerror("Hata", f"PDF belgesi oluşturulamadı:\n{e}", parent=self)

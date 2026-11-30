@@ -581,13 +581,13 @@ class MonthlyScheduleDialog(ctk.CTkToplevel):
             return
 
         try:
-            self.export_service.export_monthly_duty_schedule_pdf(
+            saved_path = self.export_service.export_monthly_duty_schedule_pdf(
                 year=self.selected_year,
                 month=self.selected_month,
                 output_path=Path(out_path),
                 approval_date=self._get_approval_date()
             )
-            self._show_success_and_open(Path(out_path))
+            self._show_success_and_open(Path(saved_path))
         except Exception as e:
             logger.error(f"Kitapçık PDF oluşturma hatası: {e}")
             messagebox.showerror("Hata", f"PDF oluşturulurken hata meydana geldi:\n{e}", parent=self)
@@ -606,13 +606,13 @@ class MonthlyScheduleDialog(ctk.CTkToplevel):
             return
 
         try:
-            self.export_service.export_compact_monthly_duty_schedule_pdf(
+            saved_path = self.export_service.export_compact_monthly_duty_schedule_pdf(
                 year=self.selected_year,
                 month=self.selected_month,
                 output_path=Path(out_path),
                 approval_date=self._get_approval_date()
             )
-            self._show_success_and_open(Path(out_path))
+            self._show_success_and_open(Path(saved_path))
         except Exception as e:
             logger.error(f"Kompakt PDF oluşturma hatası: {e}")
             messagebox.showerror("Hata", f"PDF oluşturulurken hata meydana geldi:\n{e}", parent=self)
@@ -631,13 +631,13 @@ class MonthlyScheduleDialog(ctk.CTkToplevel):
             return
 
         try:
-            self.export_service.export_monthly_duty_schedule_excel(
+            saved_path = self.export_service.export_monthly_duty_schedule_excel(
                 year=self.selected_year,
                 month=self.selected_month,
                 output_path=Path(out_path),
                 approval_date=self._get_approval_date()
             )
-            self._show_success_and_open(Path(out_path))
+            self._show_success_and_open(Path(saved_path))
         except Exception as e:
             logger.error(f"Aylık Excel oluşturma hatası: {e}")
             messagebox.showerror("Hata", f"Excel belgesi oluşturulurken hata meydana geldi:\n{e}", parent=self)

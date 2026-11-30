@@ -4,6 +4,27 @@ Bu dosya, NöbetMatik projesinde yapılan tüm yenilikleri, geliştirmeleri ve h
 
 ---
 
+## 🚀 [v2.3.1] - 2026-11-30
+
+### ⚡ Performans & Kullanıcı Deneyimi İyileştirmeleri
+- **🚀 Açılış ve Kapanış Hızlandırma:**
+  - Ağır dışa aktarım ve PDF kütüphaneleri (`pymupdf`, `openpyxl`, `python-docx`, `reportlab`) ile alt ekranlar/diyaloglar için gecikmeli yükleme (**lazy import**) uygulandı (`ui.app` import süresi ~%76 kısaldı).
+  - SQLite `PRAGMA journal_mode = WAL` yalnızca başlangıçta bir kez çalıştırılacak şekilde optimize edildi; nöbet tablosu boş ders sorguları tek toplu önbelleğe alındı.
+  - Haftalık nöbet çizelgesi hücreleri (`_FastFrame`/`_FastLabel` + paylaşılan `CTkFont` nesneleri) ve sol menü tek geçişli tema çizimi ile açılış çizim maliyeti belirgin şekilde azaltıldı.
+  - Kapanışta bekleyen ağ sunucusu arka planda sonlandırılırken (`poll_interval=0.1`, non-blocking stop) pencere anında gizlenerek gecikmesiz kapanış sağlandı.
+
+- **🖨️ Siyah-Beyaz Yazıcı / Toner Dostu Çıktılar & Resmi İmza Bloğu:**
+  - Okullardaki siyah-beyaz lazer yazıcılarda koyu blokların toneri hızla tüketmesini önlemek için tüm PDF, Excel, Word ve HTML çıktılarındaki koyu başlık dolguları kaldırılıp açık gri zemin (`#E5E7EB` / `#F3F4F6`), koyu siyah yazı (`#0F172A`) ve net baskı çizgileri standartlaştırıldı.
+  - Haftalık, aylık kitapçık ve tek sayfa kompakt aylık PDF çıktılarında onay tarihi, okul müdürü adı ve `Okul Müdürü` unvanı sağda alt alta ortalı resmi imza bloğu haline getirildi.
+
+- **🧭 Sadeleştirilmiş Üst Bar & `Kaydet` Düğmesi Görünürlüğü:**
+  - Sol menüde zaten yer alan `Dağıt`, `İkame`, `Duyurular` ve `Geri Bildirim` tekrar düğmeleri üst bardan kaldırıldı; okunmamış duyuru sayısı sol menüdeki `Duyurular (N)` düğmesine taşındı ve `✓ Kaydet` düğmesinin dar pencerelerde dahi kesilmeden tam görünmesi sağlandı.
+
+- **🔒 Kilitli Çıktı Dosyası Koruması:**
+  - Açık veya kilitli bir PDF/Excel/Word/HTML/CSV dosyasının üzerine dışa aktarım yapılırken `[Errno 13] Permission denied` hatası alınması yerine otomatik olarak `_2`, `_3` numaralı yazılabilir alternatif dosyaya kaydedip gerçek kaydedilen dosyayı açma desteği eklendi.
+
+---
+
 ## 🚀 [v2.3.0] - 2026-11-30
 
 ### ✨ Yeni Özellikler & İyileştirmeler

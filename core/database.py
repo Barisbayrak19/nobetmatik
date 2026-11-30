@@ -42,7 +42,6 @@ class Database:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
         try:
-            conn.execute("PRAGMA journal_mode = WAL;")
             conn.execute("PRAGMA busy_timeout = 5000;")
         except Exception:
             pass
@@ -56,7 +55,6 @@ class Database:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
         try:
-            conn.execute("PRAGMA journal_mode = WAL;")
             conn.execute("PRAGMA busy_timeout = 5000;")
         except Exception:
             pass
@@ -64,6 +62,10 @@ class Database:
 
     def init_db(self):
         with self.connection() as conn:
+            try:
+                conn.execute("PRAGMA journal_mode = WAL;")
+            except Exception:
+                pass
             cursor = conn.cursor()
             cursor.execute("""
             CREATE TABLE IF NOT EXISTS school_info (

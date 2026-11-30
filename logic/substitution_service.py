@@ -11,14 +11,6 @@ import unicodedata
 from collections import defaultdict
 from pathlib import Path
 from typing import Dict, List, Any, Optional, Tuple
-import pymupdf
-
-from reportlab.lib.pagesizes import A4
-from reportlab.lib import colors
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 
 from core.models import (
     Teacher, Location, Day, TeacherLesson, SubstitutionAssignment, SubstitutionFairnessReport
@@ -26,6 +18,40 @@ from core.models import (
 from core.database import Database
 from core.logger import logger
 from data.reference_data import NAME_ALIASES
+
+_REPORTLAB_LOADED = False
+
+
+def _ensure_reportlab():
+    """reportlab modüllerini talep anında (lazy) yükler."""
+    global _REPORTLAB_LOADED
+    if _REPORTLAB_LOADED:
+        return
+    from reportlab.lib.pagesizes import A4 as _A4
+    from reportlab.lib import colors as _colors
+    from reportlab.platypus import (
+        SimpleDocTemplate as _SimpleDocTemplate,
+        Paragraph as _Paragraph,
+        Spacer as _Spacer,
+        Table as _Table,
+        TableStyle as _TableStyle,
+    )
+    from reportlab.lib.styles import getSampleStyleSheet as _getSampleStyleSheet, ParagraphStyle as _ParagraphStyle
+    from reportlab.pdfbase import pdfmetrics as _pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont as _TTFont
+    g = globals()
+    g["A4"] = _A4
+    g["colors"] = _colors
+    g["SimpleDocTemplate"] = _SimpleDocTemplate
+    g["Paragraph"] = _Paragraph
+    g["Spacer"] = _Spacer
+    g["Table"] = _Table
+    g["TableStyle"] = _TableStyle
+    g["getSampleStyleSheet"] = _getSampleStyleSheet
+    g["ParagraphStyle"] = _ParagraphStyle
+    g["pdfmetrics"] = _pdfmetrics
+    g["TTFont"] = _TTFont
+    _REPORTLAB_LOADED = True
 
 PERIOD_TIMES = {
     1: "07:40 - 08:20",
@@ -39,6 +65,7 @@ PERIOD_TIMES = {
 
 _FONT_REGISTERED = False
 def _register_pdf_fonts():
+    _ensure_reportlab()
     global _FONT_REGISTERED
     if _FONT_REGISTERED:
         return
@@ -157,6 +184,7 @@ class SubstitutionService:
         if not os.path.exists(pdf_path):
             raise FileNotFoundError(f"PDF dosyası bulunamadı: {pdf_path}")
 
+        import pymupdf
         doc = pymupdf.open(pdf_path)
         days = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma"]
 
@@ -1253,6 +1281,7 @@ class SubstitutionService:
         """
         Resmi Boş Ders Doldurma ve Nöbetçi Görevlendirme Fişini PDF olarak üretir.
         """
+        _ensure_reportlab()
         _register_pdf_fonts()
         font_name = "CustomArial" if _FONT_REGISTERED else "Helvetica"
         font_bold = "CustomArial-Bold" if _FONT_REGISTERED else "Helvetica-Bold"
@@ -1265,7 +1294,8 @@ class SubstitutionService:
         duty_day_teachers = self.get_day_duty_teachers(date_str, day_name)
         teacher_loc_map = {d["teacher"].id: (d["location"].name if d["location"] else "-") for d in duty_day_teachers}
 
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+        from logic.export_service import resolve_writable_output_path
+        output_path = str(resolve_writable_output_path(Path(output_path)))
         doc = SimpleDocTemplate(
             output_path,
             pagesize=A4,
@@ -1292,7 +1322,7 @@ class SubstitutionService:
             fontSize=10,
             leading=14,
             alignment=1,
-            textColor=colors.HexColor("#2563EB")
+            textColor=colors.HexColor("#0F172A")
         )
         meta_style = ParagraphStyle(
             "MetaStyle",
@@ -1318,7 +1348,7 @@ class SubstitutionService:
             fontSize=8,
             leading=11,
             alignment=1,
-            textColor=colors.white
+            textColor=colors.HexColor("#0F172A")
         )
 
         elements = []
@@ -1392,10 +1422,10 @@ class SubstitutionService:
         col_widths = [45, 75, 45, 55, 170, 65, 65]
         t = Table(table_data, colWidths=col_widths, repeatRows=1)
         t.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#1E293B")),
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#E5E7EB")),
             ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
             ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#64748B")),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
             ('TOPPADDING', (0, 0), (-1, -1), 6),
         ]))
@@ -1538,8 +1568,8 @@ class SubstitutionService:
             font-size: 12px;
         }}
         th {{
-            background-color: #1e293b;
-            color: #ffffff;
+            background-color: #E5E7EB;
+            color: #0F172A;
             font-weight: bold;
             text-align: center;
         }}
@@ -1613,7 +1643,8 @@ class SubstitutionService:
 </body>
 </html>
 """
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+        from logic.export_service import resolve_writable_output_path
+        output_path = str(resolve_writable_output_path(Path(output_path)))
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(html_content)
 
@@ -1630,6 +1661,7 @@ class SubstitutionService:
         """
         O güne ait TÜM gelmeyen öğretmenlerin ikamelerini tek bir resmi günlük çarşaf PDF belgesinde toplar.
         """
+        _ensure_reportlab()
         _register_pdf_fonts()
         font_name = "CustomArial" if _FONT_REGISTERED else "Helvetica"
         font_bold = "CustomArial-Bold" if _FONT_REGISTERED else "Helvetica-Bold"
@@ -1641,7 +1673,8 @@ class SubstitutionService:
         duty_day_teachers = self.get_day_duty_teachers(date_str, day_name)
         teacher_loc_map = {d["teacher"].id: (d["location"].name if d["location"] else "-") for d in duty_day_teachers}
 
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+        from logic.export_service import resolve_writable_output_path
+        output_path = str(resolve_writable_output_path(Path(output_path)))
         doc = SimpleDocTemplate(
             output_path,
             pagesize=A4,
@@ -1668,7 +1701,7 @@ class SubstitutionService:
             fontSize=10,
             leading=13,
             alignment=1,
-            textColor=colors.HexColor("#2563EB")
+            textColor=colors.HexColor("#0F172A")
         )
         meta_style = ParagraphStyle(
             "DailyMetaStyle",
@@ -1694,7 +1727,7 @@ class SubstitutionService:
             fontSize=8,
             leading=11,
             alignment=1,
-            textColor=colors.white
+            textColor=colors.HexColor("#0F172A")
         )
 
         elements = []
@@ -1758,10 +1791,10 @@ class SubstitutionService:
         col_widths = [45, 65, 95, 45, 55, 125, 55, 50]
         t = Table(table_data, colWidths=col_widths, repeatRows=1)
         t.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#1E293B")),
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#E5E7EB")),
             ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
             ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#64748B")),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
             ('TOPPADDING', (0, 0), (-1, -1), 5),
         ]))
@@ -1854,11 +1887,11 @@ class SubstitutionService:
         body {{ font-family: Arial, sans-serif; margin: 20px; color: #1e293b; }}
         .header {{ text-align: center; line-height: 1.4; margin-bottom: 15px; }}
         .title {{ font-size: 15px; font-weight: bold; }}
-        .subtitle {{ font-size: 13px; font-weight: bold; color: #2563eb; margin-top: 5px; }}
+        .subtitle {{ font-size: 13px; font-weight: bold; color: #0F172A; margin-top: 5px; }}
         .meta-box {{ background: #f8fafc; border: 1px solid #cbd5e1; padding: 10px 14px; border-radius: 6px; margin-bottom: 15px; font-size: 12px; }}
         table {{ width: 100%; border-collapse: collapse; margin-bottom: 15px; }}
         th, td {{ border: 1px solid #94a3b8; padding: 6px 8px; font-size: 11px; }}
-        th {{ background-color: #1e293b; color: #ffffff; font-weight: bold; text-align: center; }}
+        th {{ background-color: #E5E7EB; color: #0F172A; font-weight: bold; text-align: center; }}
         .signature-block {{ float: right; text-align: center; width: 220px; margin-top: 25px; font-size: 12px; line-height: 1.5; }}
         @media print {{ .no-print {{ display: none; }} body {{ margin: 0; }} }}
     </style>
@@ -1901,7 +1934,8 @@ class SubstitutionService:
 </body>
 </html>
 """
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+        from logic.export_service import resolve_writable_output_path
+        output_path = str(resolve_writable_output_path(Path(output_path)))
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(html_content)
 

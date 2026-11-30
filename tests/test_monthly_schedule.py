@@ -235,6 +235,29 @@ class TestMonthlySchedule(unittest.TestCase):
         text_cust = doc_cust[0].get_text("text")
         self.assertIn("05.11.2026", text_cust, "Aylık çıktıda elle girilen onay tarihi yer almalıdır.")
 
+    def test_locked_output_file_fallback(self):
+        """Hedef PDF dosyası başka bir program tarafından kilitlendiğinde alternatif dosya adıyla sorunsuz kaydedildiğini test eder."""
+        from unittest.mock import patch
+
+        target_pdf = Path(self.temp_dir) / "kilitli_cizelge.pdf"
+        target_pdf.write_bytes(b"%PDF-1.4 locked dummy")
+
+        real_open = open
+        def locked_open(file, mode="r", *args, **kwargs):
+            if Path(file) == target_pdf and "a" in str(mode):
+                raise PermissionError(13, "Permission denied", str(file))
+            return real_open(file, mode, *args, **kwargs)
+
+        with patch("builtins.open", side_effect=locked_open):
+            saved_path = self.export_service.export_compact_monthly_duty_schedule_pdf(2026, 12, target_pdf)
+
+        expected_alt = target_pdf.with_name("kilitli_cizelge_2.pdf")
+        self.assertEqual(saved_path, expected_alt)
+        self.assertTrue(expected_alt.exists())
+        doc = pymupdf.open(str(expected_alt))
+        self.assertEqual(len(doc), 1)
+        doc.close()
+
 
 if __name__ == "__main__":
     unittest.main()

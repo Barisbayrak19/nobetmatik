@@ -1604,8 +1604,8 @@ class ReportsView(ctk.CTkFrame):
 
             dialog.destroy()
             try:
-                self.export_service.export_monthly_kbs_duty_sheet(sel_year, m_idx, Path(out_path))
-                self._show_success(Path(out_path))
+                saved_path = self.export_service.export_monthly_kbs_duty_sheet(sel_year, m_idx, Path(out_path))
+                self._show_success(Path(saved_path))
             except Exception as e:
                 logger.error(f"KBS Puantaj Excel çıktısı hatası: {e}")
                 ModernReportErrorDialog(
@@ -2067,11 +2067,11 @@ class ReportsView(ctk.CTkFrame):
         )
         if path:
             def do_work():
-                self.export_service.export_monthly_ek_ders_pdf(month_str, Path(path))
+                saved_path = self.export_service.export_monthly_ek_ders_pdf(month_str, Path(path))
                 self.db.set_setting("last_report_ek_ders_pdf", datetime.datetime.now().isoformat())
                 if hasattr(self, "lbl_ek_ders_last_exported"):
                     self.lbl_ek_ders_last_exported.configure(text=self._get_ek_ders_last_exported_info())
-                self._show_success(Path(path))
+                self._show_success(Path(saved_path))
 
             try:
                 do_work()
@@ -2096,9 +2096,9 @@ class ReportsView(ctk.CTkFrame):
         )
         if path:
             def do_work():
-                self.export_service.export_monthly_ek_ders_excel(month_str, Path(path))
+                saved_path = self.export_service.export_monthly_ek_ders_excel(month_str, Path(path))
                 self.db.set_setting("last_report_ek_ders_excel", datetime.datetime.now().isoformat())
-                self._show_success(Path(path))
+                self._show_success(Path(saved_path))
 
             try:
                 do_work()
@@ -2162,11 +2162,11 @@ class ReportsView(ctk.CTkFrame):
         )
         if path:
             def do_work():
-                self.export_service.export_pdf(week, Path(path), approval_date=app_date)
+                saved_path = self.export_service.export_pdf(week, Path(path), approval_date=app_date)
                 self.db.set_setting("last_report_duty_export", datetime.datetime.now().isoformat())
                 if hasattr(self, "lbl_duty_last_info"):
                     self.lbl_duty_last_info.configure(text=self._get_duty_last_exported_info())
-                self._show_success(Path(path))
+                self._show_success(Path(saved_path))
 
             try:
                 do_work()
@@ -2192,11 +2192,11 @@ class ReportsView(ctk.CTkFrame):
         )
         if path:
             def do_work():
-                self.export_service.export_excel(week, Path(path), approval_date=app_date)
+                saved_path = self.export_service.export_excel(week, Path(path), approval_date=app_date)
                 self.db.set_setting("last_report_duty_export", datetime.datetime.now().isoformat())
                 if hasattr(self, "lbl_duty_last_info"):
                     self.lbl_duty_last_info.configure(text=self._get_duty_last_exported_info())
-                self._show_success(Path(path))
+                self._show_success(Path(saved_path))
 
             try:
                 do_work()
@@ -2222,11 +2222,11 @@ class ReportsView(ctk.CTkFrame):
         )
         if path:
             def do_work():
-                self.export_service.export_word(week, Path(path), approval_date=app_date)
+                saved_path = self.export_service.export_word(week, Path(path), approval_date=app_date)
                 self.db.set_setting("last_report_duty_export", datetime.datetime.now().isoformat())
                 if hasattr(self, "lbl_duty_last_info"):
                     self.lbl_duty_last_info.configure(text=self._get_duty_last_exported_info())
-                self._show_success(Path(path))
+                self._show_success(Path(saved_path))
 
             try:
                 do_work()
@@ -2252,11 +2252,11 @@ class ReportsView(ctk.CTkFrame):
         )
         if path:
             def do_work():
-                self.export_service.export_html(week, Path(path), approval_date=app_date)
+                saved_path = self.export_service.export_html(week, Path(path), approval_date=app_date)
                 self.db.set_setting("last_report_duty_export", datetime.datetime.now().isoformat())
                 if hasattr(self, "lbl_duty_last_info"):
                     self.lbl_duty_last_info.configure(text=self._get_duty_last_exported_info())
-                self._show_success(Path(path))
+                self._show_success(Path(saved_path))
 
             try:
                 do_work()
@@ -2282,11 +2282,11 @@ class ReportsView(ctk.CTkFrame):
         )
         if path:
             def do_work():
-                self.export_service.export_csv(week, Path(path), approval_date=app_date)
+                saved_path = self.export_service.export_csv(week, Path(path), approval_date=app_date)
                 self.db.set_setting("last_report_duty_export", datetime.datetime.now().isoformat())
                 if hasattr(self, "lbl_duty_last_info"):
                     self.lbl_duty_last_info.configure(text=self._get_duty_last_exported_info())
-                self._show_success(Path(path))
+                self._show_success(Path(saved_path))
 
             try:
                 do_work()
@@ -2323,11 +2323,11 @@ class ReportsView(ctk.CTkFrame):
                 month_str = f"{year}-{month:02d}"
                 records = self.db.get_attendance_records(month_str=month_str)
                 title = f"PERSONEL DEVAM TAKİP ÇİZELGESİ ({month:02d}/{year})"
-                self.export_service.export_attendance_pdf(records, Path(path), title=title)
+                saved_path = self.export_service.export_attendance_pdf(records, Path(path), title=title)
                 self.db.set_setting("last_report_attendance_pdf", datetime.datetime.now().isoformat())
                 if hasattr(self, "lbl_att_last_exported"):
                     self.lbl_att_last_exported.configure(text=self._get_att_last_exported_info())
-                self._show_success(Path(path))
+                self._show_success(Path(saved_path))
 
             try:
                 do_work()
@@ -2364,8 +2364,8 @@ class ReportsView(ctk.CTkFrame):
                 month_str = f"{year}-{month:02d}"
                 records = self.db.get_attendance_records(month_str=month_str)
                 title = f"PERSONEL DEVAM TAKİP ÇİZELGESİ ({month:02d}/{year})"
-                self.export_service.export_attendance_excel(records, Path(path), title=title)
-                self._show_success(Path(path))
+                saved_path = self.export_service.export_attendance_excel(records, Path(path), title=title)
+                self._show_success(Path(saved_path))
 
             try:
                 do_work()
@@ -2410,8 +2410,8 @@ class ReportsView(ctk.CTkFrame):
             )
             if path:
                 def do_work():
-                    func(Path(path))
-                    self._show_success(Path(path))
+                    saved_path = func(Path(path))
+                    self._show_success(Path(saved_path))
 
                 try:
                     do_work()

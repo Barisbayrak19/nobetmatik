@@ -10,7 +10,6 @@ from tkinter import messagebox
 from core.logger import logger
 from core.config import APP_NAME
 from core.single_instance import SingleInstance
-from ui.app import MainApp
 
 
 def _enable_high_dpi():
@@ -87,6 +86,7 @@ def main():
 
     logger.info("Nöbet Yönetim Sistemi başlatılıyor...")
     try:
+        from ui.app import MainApp
         app = MainApp()
         app.mainloop()
         logger.info("Uygulama normal şekilde kapatıldı.")

@@ -165,16 +165,32 @@ class TestUIImprovements(unittest.TestCase):
         # 1. İstatistik / KPI barının kaldırıldığını doğrula
         self.assertIsNone(app.kpi_cards_frame)
 
-        # 5. Toolbar düğmelerinin 32px yükseklikte ve standart oklarda olduğunu doğrula
-        self.assertEqual(app.btn_distribute.cget("height"), 32)
+        # 5. Toolbar düğmelerinin 32px yükseklikte ve standart oklarda olduğunu, sol menüdeki öğelerin üst barda tekrarlanmadığını doğrula
+        self.assertIsNone(app.btn_distribute)
+        self.assertIsNone(app.btn_substitution)
+        self.assertIsNone(app.btn_announcements)
+        self.assertIsNone(app.btn_feedback)
+
         self.assertEqual(app.btn_save.cget("height"), 32)
         self.assertEqual(app.btn_shift.cget("height"), 32)
-        self.assertEqual(app.btn_announcements.cget("height"), 32)
-        # İkame Sistemi öne çıkan buton ve menü doğrulaması
-        self.assertTrue(hasattr(app, "btn_substitution"))
-        self.assertEqual(app.btn_substitution.cget("height"), 32)
-        self.assertIn("İkame", app.btn_substitution.cget("text"))
-        self.assertIn("substitution", app.sidebar_buttons)
+        self.assertEqual(app.btn_quick_print.cget("height"), 32)
+        self.assertEqual(app.btn_actions.cget("height"), 32)
+        self.assertIn("Kaydet", app.btn_save.cget("text"))
+
+        # Sol menü erişim noktaları doğrulaması
+        for sb_key in ("distribute", "substitution", "announcements", "feedback"):
+            self.assertIn(sb_key, app.sidebar_buttons)
+
+        # Kaydet butonunun 1024px genişlikte dahi sağ panele taşmadan tam sığdığını doğrula
+        app.update_idletasks()
+        total_req = (
+            app.nav_card.winfo_reqwidth()
+            + app.action_bar_frame.winfo_reqwidth()
+            + app.header_actions_box.winfo_reqwidth()
+            + 24
+        )
+        self.assertLessEqual(total_req, 1024 - 220)
+        self.assertGreaterEqual(app.btn_save.cget("width"), 84)
 
         # 6. Sidebar 3px aktif vurgu çizgisini doğrula
         self.assertIn("weekly", app.sidebar_indicators)

@@ -1248,23 +1248,23 @@ class SubstitutionView(ctk.CTkFrame):
             saved_slip_path = ""
 
             try:
-                self.sub_service.export_substitution_html(
+                saved_html = self.sub_service.export_substitution_html(
                     output_path=str(slip_file),
                     date_str=date_str,
                     day_name=self.day_var.get(),
                     absent_teacher=teacher,
                     assignments=t_subs
                 )
-                saved_slip_path = str(slip_file.resolve())
+                saved_slip_path = str(Path(saved_html).resolve())
                 try:
-                    self.sub_service.export_substitution_pdf(
+                    saved_pdf = self.sub_service.export_substitution_pdf(
                         output_path=str(slip_pdf),
                         date_str=date_str,
                         day_name=self.day_var.get(),
                         absent_teacher=teacher,
                         assignments=t_subs
                     )
-                    saved_slip_path = str(slip_pdf.resolve())
+                    saved_slip_path = str(Path(saved_pdf).resolve())
                 except Exception:
                     pass
             except Exception as e:
@@ -1351,15 +1351,15 @@ class SubstitutionView(ctk.CTkFrame):
             return
 
         try:
-            self.sub_service.export_daily_substitutions_pdf(
+            saved_path = self.sub_service.export_daily_substitutions_pdf(
                 output_path=out_path,
                 date_str=date_str,
                 day_name=day_name,
                 assignments=all_subs
             )
-            messagebox.showinfo("Başarılı", f"Günlük toplu PDF belgesi oluşturuldu:\n{out_path}")
+            messagebox.showinfo("Başarılı", f"Günlük toplu PDF belgesi oluşturuldu:\n{saved_path}")
             if os.name == "nt":
-                os.startfile(out_path)
+                os.startfile(saved_path)
         except Exception as e:
             logger.error(f"Toplu PDF hatası: {e}", exc_info=True)
             messagebox.showerror("Hata", f"PDF belgesi oluşturulamadı:\n{e}")
@@ -1383,14 +1383,14 @@ class SubstitutionView(ctk.CTkFrame):
             return
 
         try:
-            self.sub_service.export_daily_substitutions_html(
+            saved_path = self.sub_service.export_daily_substitutions_html(
                 output_path=out_path,
                 date_str=date_str,
                 day_name=day_name,
                 assignments=all_subs
             )
-            messagebox.showinfo("Başarılı", f"HTML belgesi oluşturuldu:\n{out_path}")
-            webbrowser.open(f"file://{os.path.abspath(out_path)}")
+            messagebox.showinfo("Başarılı", f"HTML belgesi oluşturuldu:\n{saved_path}")
+            webbrowser.open(f"file://{os.path.abspath(saved_path)}")
         except Exception as e:
             logger.error(f"Toplu HTML hatası: {e}", exc_info=True)
             messagebox.showerror("Hata", f"HTML belgesi oluşturulamadı:\n{e}")
@@ -1420,16 +1420,16 @@ class SubstitutionView(ctk.CTkFrame):
             return
 
         try:
-            self.sub_service.export_substitution_pdf(
+            saved_path = self.sub_service.export_substitution_pdf(
                 output_path=out_path,
                 date_str=date_str,
                 day_name=day_name,
                 absent_teacher=teacher,
                 assignments=assignments
             )
-            messagebox.showinfo("Başarılı", f"PDF belgesi oluşturuldu:\n{out_path}")
+            messagebox.showinfo("Başarılı", f"PDF belgesi oluşturuldu:\n{saved_path}")
             if os.name == "nt":
-                os.startfile(out_path)
+                os.startfile(saved_path)
         except Exception as e:
             logger.error(f"Kişisel PDF hatası: {e}", exc_info=True)
             messagebox.showerror("Hata", f"PDF belgesi oluşturulamadı:\n{e}")
@@ -1459,15 +1459,15 @@ class SubstitutionView(ctk.CTkFrame):
             return
 
         try:
-            self.sub_service.export_substitution_html(
+            saved_path = self.sub_service.export_substitution_html(
                 output_path=out_path,
                 date_str=date_str,
                 day_name=day_name,
                 absent_teacher=teacher,
                 assignments=assignments
             )
-            messagebox.showinfo("Başarılı", f"HTML belgesi oluşturuldu:\n{out_path}")
-            webbrowser.open(f"file://{os.path.abspath(out_path)}")
+            messagebox.showinfo("Başarılı", f"HTML belgesi oluşturuldu:\n{saved_path}")
+            webbrowser.open(f"file://{os.path.abspath(saved_path)}")
         except Exception as e:
             logger.error(f"Kişisel HTML hatası: {e}", exc_info=True)
             messagebox.showerror("Hata", f"HTML belgesi oluşturulamadı:\n{e}")

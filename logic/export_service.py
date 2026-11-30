@@ -10,27 +10,123 @@ import calendar
 from pathlib import Path
 from typing import Dict, List, Any, Optional
 
-import openpyxl
-from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
-from openpyxl.utils import get_column_letter
-
-from docx import Document
-from docx.shared import Inches, Pt, RGBColor
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.enum.table import WD_TABLE_ALIGNMENT
-
-from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib import colors
-from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
-)
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-
 from core.models import SchoolInfo, Day, Location, Teacher, Assignment, AttendanceRecord, TeacherLesson
 from core.database import Database
 from core.logger import logger
+
+_OPENPYXL_LOADED = False
+_DOCX_LOADED = False
+_REPORTLAB_LOADED = False
+
+
+def resolve_writable_output_path(output_path: Path) -> Path:
+    """
+    Hedef dosya başka bir programda (PDF okuyucu, Excel, Word vb.) açık/kilitliyse
+    Windows'ta [Errno 13] Permission denied hatasını önlemek için otomatik olarak
+    yazılabilir bir alternatif dosya adı (_2, _3 vb.) seçer.
+    """
+    p = Path(output_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if not p.exists():
+        return p
+
+    def _is_writable(candidate: Path) -> bool:
+        if not candidate.exists():
+            return True
+        try:
+            with open(candidate, "ab"):
+                return True
+        except PermissionError:
+            return False
+        except OSError:
+            return False
+
+    if _is_writable(p):
+        return p
+
+    for idx in range(2, 100):
+        cand = p.with_name(f"{p.stem}_{idx}{p.suffix}")
+        if _is_writable(cand):
+            logger.warning(f"Hedef dosya kilitli ({p.name}), alternatif dosyaya kaydediliyor: {cand.name}")
+            return cand
+
+    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    fallback = p.with_name(f"{p.stem}_{ts}{p.suffix}")
+    logger.warning(f"Hedef dosya kilitli ({p.name}), zaman damgalı dosyaya kaydediliyor: {fallback.name}")
+    return fallback
+
+
+def _ensure_openpyxl():
+    """openpyxl modül ve stillerini talep anında (lazy) yükler."""
+    global _OPENPYXL_LOADED
+    if _OPENPYXL_LOADED:
+        return
+    import openpyxl as _openpyxl
+    from openpyxl.styles import Font as _Font, Alignment as _Alignment, PatternFill as _PatternFill, Border as _Border, Side as _Side
+    from openpyxl.utils import get_column_letter as _get_column_letter
+    g = globals()
+    g["openpyxl"] = _openpyxl
+    g["Font"] = _Font
+    g["Alignment"] = _Alignment
+    g["PatternFill"] = _PatternFill
+    g["Border"] = _Border
+    g["Side"] = _Side
+    g["get_column_letter"] = _get_column_letter
+    _OPENPYXL_LOADED = True
+
+
+def _ensure_docx():
+    """python-docx modülünü talep anında (lazy) yükler."""
+    global _DOCX_LOADED
+    if _DOCX_LOADED:
+        return
+    from docx import Document as _Document
+    from docx.shared import Inches as _Inches, Pt as _Pt, RGBColor as _RGBColor
+    from docx.enum.text import WD_ALIGN_PARAGRAPH as _WD_ALIGN_PARAGRAPH
+    from docx.enum.table import WD_TABLE_ALIGNMENT as _WD_TABLE_ALIGNMENT
+    g = globals()
+    g["Document"] = _Document
+    g["Inches"] = _Inches
+    g["Pt"] = _Pt
+    g["RGBColor"] = _RGBColor
+    g["WD_ALIGN_PARAGRAPH"] = _WD_ALIGN_PARAGRAPH
+    g["WD_TABLE_ALIGNMENT"] = _WD_TABLE_ALIGNMENT
+    _DOCX_LOADED = True
+
+
+def _ensure_reportlab():
+    """reportlab modüllerini talep anında (lazy) yükler."""
+    global _REPORTLAB_LOADED
+    if _REPORTLAB_LOADED:
+        return
+    from reportlab.lib.pagesizes import A4 as _A4, landscape as _landscape
+    from reportlab.lib import colors as _colors
+    from reportlab.platypus import (
+        SimpleDocTemplate as _SimpleDocTemplate,
+        Paragraph as _Paragraph,
+        Spacer as _Spacer,
+        Table as _Table,
+        TableStyle as _TableStyle,
+        PageBreak as _PageBreak,
+    )
+    from reportlab.lib.styles import getSampleStyleSheet as _getSampleStyleSheet, ParagraphStyle as _ParagraphStyle
+    from reportlab.pdfbase import pdfmetrics as _pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont as _TTFont
+    g = globals()
+    g["A4"] = _A4
+    g["landscape"] = _landscape
+    g["colors"] = _colors
+    g["SimpleDocTemplate"] = _SimpleDocTemplate
+    g["Paragraph"] = _Paragraph
+    g["Spacer"] = _Spacer
+    g["Table"] = _Table
+    g["TableStyle"] = _TableStyle
+    g["PageBreak"] = _PageBreak
+    g["getSampleStyleSheet"] = _getSampleStyleSheet
+    g["ParagraphStyle"] = _ParagraphStyle
+    g["pdfmetrics"] = _pdfmetrics
+    g["TTFont"] = _TTFont
+    _REPORTLAB_LOADED = True
 
 PERIOD_TIMES = {
     1: "07:40 - 08:20",
@@ -45,6 +141,7 @@ PERIOD_TIMES = {
 # Font kayıtları (Türkçe karakter desteği için sistem Arial fontu)
 _FONT_REGISTERED = False
 def _register_pdf_fonts() -> bool:
+    _ensure_reportlab()
     global _FONT_REGISTERED
     if _FONT_REGISTERED:
         return True
@@ -141,6 +238,7 @@ class ExportService:
 
     # 1. EXCEL (.xlsx)
     def export_excel(self, week_start: str, output_path: Path, approval_date: Optional[str] = None) -> Path:
+        _ensure_openpyxl()
         data = self._prepare_table_data(week_start, approval_date=approval_date)
         school = data["school"]
         days = data["days"]
@@ -156,10 +254,10 @@ class ExportService:
         # Başlık Stilleri
         header_font = Font(name="Calibri", size=14, bold=True, color="1F497D")
         sub_font = Font(name="Calibri", size=11, bold=True)
-        date_font = Font(name="Calibri", size=10, bold=True, color="2F5597")
-        tbl_hdr_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-        tbl_fill = PatternFill(start_color="2F5597", end_color="2F5597", fill_type="solid")
-        day_fill = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
+        date_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+        tbl_hdr_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+        tbl_fill = PatternFill(start_color="E5E7EB", end_color="E5E7EB", fill_type="solid")
+        day_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
         cell_font = Font(name="Calibri", size=10)
         
         thin_border = Border(
@@ -251,13 +349,14 @@ class ExportService:
             col_letter = get_column_letter(col_idx)
             ws.column_dimensions[col_letter].width = 24
 
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path = resolve_writable_output_path(Path(output_path))
         wb.save(output_path)
         logger.info(f"Excel çıktısı oluşturuldu: {output_path}")
         return output_path
 
     # 2. WORD (.docx)
     def export_word(self, week_start: str, output_path: Path, approval_date: Optional[str] = None) -> Path:
+        _ensure_docx()
         data = self._prepare_table_data(week_start, approval_date=approval_date)
         school = data["school"]
         days = data["days"]
@@ -294,7 +393,7 @@ class ExportService:
         p_dates.alignment = WD_ALIGN_PARAGRAPH.CENTER
         r_dates = p_dates.add_run(f"Tarih Aralığı: {date_range_str}\n")
         r_dates.font.size = Pt(10)
-        r_dates.font.color.rgb = RGBColor(0x2F, 0x55, 0x97)
+        r_dates.font.color.rgb = RGBColor(0x0F, 0x17, 0x2A)
         r_dates.bold = True
 
         # Tablo
@@ -350,13 +449,14 @@ class ExportService:
         r_sign.bold = True
         r_sign.font.size = Pt(10)
 
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path = resolve_writable_output_path(Path(output_path))
         doc.save(output_path)
         logger.info(f"Word çıktısı oluşturuldu: {output_path}")
         return output_path
 
     # 3. PDF (.pdf)
     def export_pdf(self, week_start: str, output_path: Path, approval_date: Optional[str] = None) -> Path:
+        _ensure_reportlab()
         _register_pdf_fonts()
         data = self._prepare_table_data(week_start, approval_date=approval_date)
         school = data["school"]
@@ -366,6 +466,7 @@ class ExportService:
         date_range_str = data["date_range_str"]
         today_str = data["today_str"]
 
+        output_path = resolve_writable_output_path(Path(output_path))
         doc = SimpleDocTemplate(
             str(output_path),
             pagesize=landscape(A4),
@@ -398,7 +499,7 @@ class ExportService:
             fontName=font_bold,
             fontSize=9.5,
             alignment=1,
-            textColor=colors.HexColor("#2F5597"),
+            textColor=colors.HexColor("#0F172A"),
             leading=13
         )
         cell_style = ParagraphStyle(
@@ -431,7 +532,7 @@ class ExportService:
             name="PdfSign",
             fontName=font_bold,
             fontSize=9,
-            alignment=2, # Right
+            alignment=1,
             leading=12
         )
 
@@ -486,7 +587,15 @@ class ExportService:
 
         elements.append(Spacer(1, 4))
         # Müdürün üstüne günün tarihi
-        elements.append(Paragraph(f"{today_str}<br/>{school.principal_name}<br/>Müdür", sign_style))
+        sign_tbl = Table(
+            [["", Paragraph(f"{today_str}<br/>{school.principal_name}<br/>Okul Müdürü", sign_style)]],
+            colWidths=[580, 200]
+        )
+        sign_tbl.setStyle(TableStyle([
+            ('ALIGN', (1, 0), (1, 0), 'CENTER'),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ]))
+        elements.append(sign_tbl)
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         doc.build(elements)
@@ -535,7 +644,7 @@ class ExportService:
         }}
         .date-range {{
             font-size: 14px;
-            color: #2F5597;
+            color: #0F172A;
             font-weight: bold;
             margin-top: 5px;
         }}
@@ -551,12 +660,13 @@ class ExportService:
             font-size: 13px;
         }}
         th {{
-            background-color: #2F5597;
-            color: white;
+            background-color: #E5E7EB;
+            color: #0F172A;
             font-weight: bold;
         }}
         .day-col {{
-            background-color: #D9E1F2;
+            background-color: #F3F4F6;
+            color: #0F172A;
             font-weight: bold;
             width: 120px;
         }}
@@ -619,7 +729,7 @@ class ExportService:
 </body>
 </html>
 """
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path = resolve_writable_output_path(Path(output_path))
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(html_content)
         logger.info(f"HTML çıktısı oluşturuldu: {output_path}")
@@ -635,7 +745,7 @@ class ExportService:
         date_range_str = data["date_range_str"]
         today_str = data["today_str"]
 
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path = resolve_writable_output_path(Path(output_path))
         with open(output_path, "w", encoding="utf-8-sig", newline="") as f:
             writer = csv.writer(f, delimiter=";")
             # Başlık satırları
@@ -718,6 +828,7 @@ class ExportService:
 
     # 6. PERSONEL DEVAM TAKİP EXCEL (.xlsx)
     def export_attendance_excel(self, records: Any, output_path: Any = None, title_or_path: Any = None, title: str = "PERSONEL DEVAM-DEVAMSIZLIK TAKİP ÇİZELGESİ") -> Path:
+        _ensure_openpyxl()
         if isinstance(records, int):  # export_attendance_excel(year, month, Path(output_path), [title])
             year = records
             month = int(output_path)
@@ -741,8 +852,8 @@ class ExportService:
 
         header_font = Font(name="Calibri", size=13, bold=True, color="1F497D")
         sub_font = Font(name="Calibri", size=10, bold=True)
-        tbl_hdr_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-        tbl_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+        tbl_hdr_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+        tbl_fill = PatternFill(start_color="E5E7EB", end_color="E5E7EB", fill_type="solid")
         cell_font = Font(name="Calibri", size=9.5)
         bold_cell_font = Font(name="Calibri", size=9.5, bold=True)
         fill_ek_ders = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
@@ -866,13 +977,14 @@ class ExportService:
             col_letter = get_column_letter(col_idx)
             ws.column_dimensions[col_letter].width = width
 
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path = resolve_writable_output_path(Path(output_path))
         wb.save(output_path)
         logger.info(f"Personel Devam Takip Excel çıktısı oluşturuldu: {output_path}")
         return output_path
 
     # 7. PERSONEL DEVAM TAKİP PDF (.pdf)
     def export_attendance_pdf(self, records: Any, output_path: Any = None, title_or_path: Any = None, title: str = "PERSONEL DEVAM TAKİP ÇİZELGESİ") -> Path:
+        _ensure_reportlab()
         if isinstance(records, int):  # export_attendance_pdf(year, month, Path(output_path), [title])
             year = records
             month = int(output_path)
@@ -889,6 +1001,7 @@ class ExportService:
         school = self.db.get_school_info()
         today_str = datetime.date.today().strftime("%d.%m.%Y")
 
+        output_path = resolve_writable_output_path(Path(output_path))
         doc = SimpleDocTemplate(
             str(output_path),
             pagesize=A4,
@@ -921,7 +1034,7 @@ class ExportService:
             fontName=font_bold,
             fontSize=8,
             alignment=1,
-            textColor=colors.white,
+            textColor=colors.HexColor("#0F172A"),
             leading=10
         )
         cell_style = ParagraphStyle(
@@ -1009,11 +1122,11 @@ class ExportService:
         tbl = Table(table_data, colWidths=col_widths, repeatRows=1)
 
         t_style = [
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#1E293B")),
-            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#E5E7EB")),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.HexColor("#0F172A")),
             ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
             ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#64748B")),
             ('TOPPADDING', (0, 0), (-1, -1), 4),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
         ]
@@ -1045,6 +1158,7 @@ class ExportService:
 
     # 8. ÖĞRETMEN HAFTALIK DERS PROGRAMI PDF (.pdf)
     def export_teacher_timetable_pdf(self, output_path: Path, teacher_id: Optional[str] = None) -> Path:
+        _ensure_reportlab()
         _register_pdf_fonts()
         school = self.db.get_school_info()
         today_str = datetime.date.today().strftime("%d.%m.%Y")
@@ -1058,6 +1172,7 @@ class ExportService:
         else:
             teachers_list = self.db.get_teachers(active_only=True)
 
+        output_path = resolve_writable_output_path(Path(output_path))
         doc = SimpleDocTemplate(
             str(output_path),
             pagesize=A4,
@@ -1075,7 +1190,7 @@ class ExportService:
         doc_title_style = ParagraphStyle("TTDocTitle", fontName=font_bold, fontSize=11, alignment=1, textColor=colors.HexColor("#2563EB"), leading=14)
         info_style = ParagraphStyle("TTInfo", fontName=font_bold, fontSize=9.5, alignment=0, leading=12)
         info_right_style = ParagraphStyle("TTInfoRight", fontName=font_bold, fontSize=9.5, alignment=2, leading=12)
-        hdr_style = ParagraphStyle("TTHdr", fontName=font_bold, fontSize=8, alignment=1, textColor=colors.white, leading=10)
+        hdr_style = ParagraphStyle("TTHdr", fontName=font_bold, fontSize=8, alignment=1, textColor=colors.HexColor("#0F172A"), leading=10)
         day_hdr_style = ParagraphStyle("TTDayHdr", fontName=font_bold, fontSize=8.5, alignment=1, textColor=colors.HexColor("#0F172A"), leading=10)
         cell_class_style = ParagraphStyle("TTCellClass", fontName=font_bold, fontSize=8.5, alignment=1, textColor=colors.HexColor("#1E3A8A"), leading=10)
         cell_subj_style = ParagraphStyle("TTCellSubj", fontName=font_family, fontSize=7, alignment=1, textColor=colors.HexColor("#475569"), leading=9)
@@ -1141,10 +1256,10 @@ class ExportService:
             tbl = Table(table_data, colWidths=col_widths)
             row_pad = 4 if daily_periods <= 7 else (3 if daily_periods <= 8 else 2)
             tbl_style = [
-                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#1E293B")),
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#E5E7EB")),
                 ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
                 ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#64748B")),
                 ('TOPPADDING', (0, 0), (-1, -1), row_pad),
                 ('BOTTOMPADDING', (0, 0), (-1, -1), row_pad),
             ]
@@ -1183,6 +1298,7 @@ class ExportService:
 
     # 9. ÖĞRETMEN HAFTALIK DERS PROGRAMI EXCEL (.xlsx)
     def export_teacher_timetable_excel(self, output_path: Path, teacher_id: Optional[str] = None) -> Path:
+        _ensure_openpyxl()
         school = self.db.get_school_info()
         days = self._get_timetable_days()
 
@@ -1199,10 +1315,10 @@ class ExportService:
         ws_summary.title = "Öğretmenler Ders Yükü"
 
         # Stiller
-        hdr_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
-        hdr_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-        sub_fill = PatternFill(start_color="2563EB", end_color="2563EB", fill_type="solid")
-        sub_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+        hdr_fill = PatternFill(start_color="E5E7EB", end_color="E5E7EB", fill_type="solid")
+        hdr_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+        sub_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+        sub_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
         gray_fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
         zebra_fill = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
         cell_font = Font(name="Calibri", size=9.5)
@@ -1313,7 +1429,7 @@ class ExportService:
             for col_letter in ["B", "C", "D", "E", "F"]:
                 ws_t.column_dimensions[col_letter].width = 18
 
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path = resolve_writable_output_path(Path(output_path))
         wb.save(output_path)
         logger.info(f"Öğretmen ders programı Excel oluşturuldu: {output_path}")
         return output_path
@@ -1322,6 +1438,7 @@ class ExportService:
 
     # 10. SINIF / ŞUBE HAFTALIK DERS PROGRAMI PDF (.pdf)
     def export_class_timetable_pdf(self, output_path: Path, class_name: Optional[str] = None) -> Path:
+        _ensure_reportlab()
         _register_pdf_fonts()
         school = self.db.get_school_info()
         today_str = datetime.date.today().strftime("%d.%m.%Y")
@@ -1338,6 +1455,7 @@ class ExportService:
 
         teachers_map = {t.id: t.name for t in self.db.get_teachers()}
 
+        output_path = resolve_writable_output_path(Path(output_path))
         doc = SimpleDocTemplate(
             str(output_path),
             pagesize=A4,
@@ -1355,7 +1473,7 @@ class ExportService:
         doc_title_style = ParagraphStyle("ClsDocTitle", fontName=font_bold, fontSize=11.5, alignment=1, textColor=colors.HexColor("#0D9488"), leading=14)
         info_style = ParagraphStyle("ClsInfo", fontName=font_bold, fontSize=10, alignment=0, leading=12)
         info_right_style = ParagraphStyle("ClsInfoRight", fontName=font_bold, fontSize=9.5, alignment=2, leading=12)
-        hdr_style = ParagraphStyle("ClsHdr", fontName=font_bold, fontSize=8.5, alignment=1, textColor=colors.white, leading=10)
+        hdr_style = ParagraphStyle("ClsHdr", fontName=font_bold, fontSize=8.5, alignment=1, textColor=colors.HexColor("#0F172A"), leading=10)
         day_hdr_style = ParagraphStyle("ClsDayHdr", fontName=font_bold, fontSize=8.5, alignment=1, textColor=colors.HexColor("#0F172A"), leading=10)
         cell_subj_style = ParagraphStyle("ClsCellSubj", fontName=font_bold, fontSize=8, alignment=1, textColor=colors.HexColor("#0F172A"), leading=10)
         cell_t_style = ParagraphStyle("ClsCellT", fontName=font_family, fontSize=7, alignment=1, textColor=colors.HexColor("#475569"), leading=9)
@@ -1415,10 +1533,10 @@ class ExportService:
             tbl = Table(table_data, colWidths=col_widths)
             row_pad = 4 if daily_periods <= 7 else (3 if daily_periods <= 8 else 2)
             tbl_style = [
-                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#0D9488")),
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#E5E7EB")),
                 ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
                 ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#64748B")),
                 ('TOPPADDING', (0, 0), (-1, -1), row_pad),
                 ('BOTTOMPADDING', (0, 0), (-1, -1), row_pad),
             ]
@@ -1448,6 +1566,7 @@ class ExportService:
 
     # 11. SINIF / ŞUBE HAFTALIK DERS PROGRAMI EXCEL (.xlsx)
     def export_class_timetable_excel(self, output_path: Path, class_name: Optional[str] = None) -> Path:
+        _ensure_openpyxl()
         school = self.db.get_school_info()
         days = self._get_timetable_days()
 
@@ -1462,9 +1581,9 @@ class ExportService:
         wb = openpyxl.Workbook()
         ws_first = wb.active
 
-        hdr_fill = PatternFill(start_color="0D9488", end_color="0D9488", fill_type="solid")
-        hdr_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-        gray_fill = PatternFill(start_color="F0FDFA", end_color="F0FDFA", fill_type="solid")
+        hdr_fill = PatternFill(start_color="E5E7EB", end_color="E5E7EB", fill_type="solid")
+        hdr_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+        gray_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
         zebra_fill = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
         cell_font = Font(name="Calibri", size=9.5)
         bold_font = Font(name="Calibri", size=9.5, bold=True)
@@ -1531,13 +1650,14 @@ class ExportService:
             for col_letter in ["B", "C", "D", "E", "F"]:
                 ws.column_dimensions[col_letter].width = 20
 
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path = resolve_writable_output_path(Path(output_path))
         wb.save(output_path)
         logger.info(f"Sınıf ders programı Excel oluşturuldu: {output_path}")
         return output_path
 
     # 12. GENEL ÇARŞAF DERS PROGRAMI EXCEL (.xlsx)
     def export_master_timetable_excel(self, output_path: Path) -> Path:
+        _ensure_openpyxl()
         school = self.db.get_school_info()
         days = self._get_timetable_days()
         teachers = self.db.get_teachers(active_only=True)
@@ -1547,12 +1667,12 @@ class ExportService:
         ws.title = "Genel Çarşaf Ders Programı"
 
         # Stiller
-        hdr_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
-        hdr_font = Font(name="Calibri", size=9, bold=True, color="FFFFFF")
-        day_fill = PatternFill(start_color="334155", end_color="334155", fill_type="solid")
-        day_font = Font(name="Calibri", size=9.5, bold=True, color="FFFFFF")
-        period_fill = PatternFill(start_color="475569", end_color="475569", fill_type="solid")
-        period_font = Font(name="Calibri", size=8, bold=True, color="FFFFFF")
+        hdr_fill = PatternFill(start_color="E5E7EB", end_color="E5E7EB", fill_type="solid")
+        hdr_font = Font(name="Calibri", size=9, bold=True, color="0F172A")
+        day_fill = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
+        day_font = Font(name="Calibri", size=9.5, bold=True, color="0F172A")
+        period_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+        period_font = Font(name="Calibri", size=8, bold=True, color="0F172A")
         zebra_fill = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
         cell_font = Font(name="Calibri", size=8.5)
         bold_font = Font(name="Calibri", size=8.5, bold=True)
@@ -1670,13 +1790,14 @@ class ExportService:
             ws.column_dimensions[get_column_letter(c_i)].width = 7
         ws.column_dimensions[get_column_letter(total_cols)].width = 9
 
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path = resolve_writable_output_path(Path(output_path))
         wb.save(output_path)
         logger.info(f"Genel Çarşaf Ders Programı Excel oluşturuldu: {output_path}")
         return output_path
 
     # 13. ÖĞRETMEN BOŞ DERS VE NÖBET İKAME UYGUNLUK EXCEL (.xlsx)
     def export_free_periods_excel(self, output_path: Path) -> Path:
+        _ensure_openpyxl()
         school = self.db.get_school_info()
         days = self._get_timetable_days()
         teachers = self.db.get_teachers(active_only=True)
@@ -1685,12 +1806,12 @@ class ExportService:
         ws = wb.active
         ws.title = "Boş Dersler ve Nöbet Uygunluk"
 
-        hdr_fill = PatternFill(start_color="166534", end_color="166534", fill_type="solid")
-        hdr_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-        zebra_fill = PatternFill(start_color="F0FDF4", end_color="F0FDF4", fill_type="solid")
+        hdr_fill = PatternFill(start_color="E5E7EB", end_color="E5E7EB", fill_type="solid")
+        hdr_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+        zebra_fill = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
         cell_font = Font(name="Calibri", size=9.5)
         bold_font = Font(name="Calibri", size=9.5, bold=True)
-        title_font = Font(name="Calibri", size=12, bold=True, color="166534")
+        title_font = Font(name="Calibri", size=12, bold=True, color="0F172A")
         thin_border = Border(
             left=Side(style='thin', color='CBD5E1'),
             right=Side(style='thin', color='CBD5E1'),
@@ -1746,7 +1867,7 @@ class ExportService:
         for col_l in ["D", "E", "F", "G", "H"]:
             ws.column_dimensions[col_l].width = 18
 
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path = resolve_writable_output_path(Path(output_path))
         wb.save(output_path)
         logger.info(f"Boş ders çizelgesi Excel oluşturuldu: {output_path}")
         return output_path
@@ -1760,6 +1881,7 @@ class ExportService:
         Belirtilen ay (YYYY-MM) için ikame derse giren öğretmenlerin
         ek ders tahakkuk ve nöbet nezareti icmalini Excel (.xlsx) olarak üretir.
         """
+        _ensure_openpyxl()
         from logic.substitution_service import get_monthly_ek_ders_summary
         summary = get_monthly_ek_ders_summary(self.db, month_str)
 
@@ -1773,12 +1895,12 @@ class ExportService:
 
         font_title = Font(name="Calibri", size=14, bold=True, color="1E3A8A")
         font_sub = Font(name="Calibri", size=11, bold=True, color="334155")
-        font_hdr = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+        font_hdr = Font(name="Calibri", size=10, bold=True, color="0F172A")
         font_bold = Font(name="Calibri", size=10, bold=True)
         font_norm = Font(name="Calibri", size=10)
         font_meta = Font(name="Calibri", size=9, italic=True, color="64748B")
 
-        fill_hdr = PatternFill("solid", fgColor="1E3A8A")
+        fill_hdr = PatternFill("solid", fgColor="E5E7EB")
         fill_zebra = PatternFill("solid", fgColor="F8FAFC")
         fill_ek_ders = PatternFill("solid", fgColor="DCFCE7")  # Hafif yeşil vurgulama
         fill_total = PatternFill("solid", fgColor="E2E8F0")
@@ -1907,7 +2029,7 @@ class ExportService:
         ws.column_dimensions["G"].width = 24
         ws.column_dimensions["H"].width = 32
 
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path = resolve_writable_output_path(Path(output_path))
         wb.save(output_path)
         logger.info(f"Ay sonu ek ders Excel icmali oluşturuldu: {output_path}")
         return output_path
@@ -1917,6 +2039,7 @@ class ExportService:
         Belirtilen ay (YYYY-MM) için ikame derse giren öğretmenlerin
         ek ders tahakkuk ve nöbet nezareti icmalini resmi formatta PDF olarak üretir.
         """
+        _ensure_reportlab()
         _register_pdf_fonts()
         from logic.substitution_service import get_monthly_ek_ders_summary
         summary = get_monthly_ek_ders_summary(self.db, month_str)
@@ -1924,6 +2047,7 @@ class ExportService:
         school = self.db.get_school_info()
         today_str = datetime.date.today().strftime("%d.%m.%Y")
 
+        output_path = resolve_writable_output_path(Path(output_path))
         doc = SimpleDocTemplate(
             str(output_path),
             pagesize=landscape(A4),
@@ -1964,7 +2088,7 @@ class ExportService:
             fontName=font_bold,
             fontSize=8,
             alignment=1,
-            textColor=colors.white,
+            textColor=colors.HexColor("#0F172A"),
             leading=10
         )
         cell_style = ParagraphStyle(
@@ -2055,10 +2179,10 @@ class ExportService:
         tbl = Table(table_data, colWidths=col_widths, repeatRows=1)
 
         t_style = [
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#1E3A8A")),
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#E5E7EB")),
             ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
             ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#64748B")),
             ('TOPPADDING', (0, 0), (-1, -1), 4),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
         ]
@@ -2126,6 +2250,7 @@ class ExportService:
         Resmi MEB Günlük Nöbet Defteri ve Olay Çizelgesi PDF çıktısı üretir.
         include_full_week=True ise haftanın 5 gününü sayfa sayfa (kitapçık) basar.
         """
+        _ensure_reportlab()
         _register_pdf_fonts()
         font_family = "CustomArial"
         font_bold = "CustomArial-Bold"
@@ -2174,6 +2299,7 @@ class ExportService:
         else:
             target_dates = [base_dt]
 
+        output_path = resolve_writable_output_path(Path(output_path))
         doc = SimpleDocTemplate(
             str(output_path),
             pagesize=A4,
@@ -2185,12 +2311,12 @@ class ExportService:
 
         title_style = ParagraphStyle("DLTitle", fontName=font_bold, fontSize=10.5, alignment=1, leading=13, textColor=colors.HexColor("#0F172A"))
         subtitle_style = ParagraphStyle("DLSubtitle", fontName=font_bold, fontSize=9.5, alignment=1, leading=12, textColor=colors.HexColor("#1E293B"))
-        doc_heading = ParagraphStyle("DLDocHeading", fontName=font_bold, fontSize=11, alignment=1, leading=14, textColor=colors.HexColor("#1E3A8A"))
+        doc_heading = ParagraphStyle("DLDocHeading", fontName=font_bold, fontSize=11, alignment=1, leading=14, textColor=colors.HexColor("#0F172A"))
         meta_style = ParagraphStyle("DLMeta", fontName=font_family, fontSize=8, alignment=0, leading=10, textColor=colors.HexColor("#334155"))
         meta_right = ParagraphStyle("DLMetaRight", fontName=font_family, fontSize=8, alignment=2, leading=10, textColor=colors.HexColor("#334155"))
 
         sec_hdr_style = ParagraphStyle("DLSecHdr", fontName=font_bold, fontSize=8.5, alignment=0, leading=10, textColor=colors.HexColor("#0F172A"))
-        tbl_hdr_style = ParagraphStyle("DLTblHdr", fontName=font_bold, fontSize=7.5, alignment=1, leading=9, textColor=colors.white)
+        tbl_hdr_style = ParagraphStyle("DLTblHdr", fontName=font_bold, fontSize=7.5, alignment=1, leading=9, textColor=colors.HexColor("#0F172A"))
         tbl_cell_center = ParagraphStyle("DLTblCellC", fontName=font_family, fontSize=7.5, alignment=1, leading=9, textColor=colors.HexColor("#1E293B"))
         tbl_cell_left = ParagraphStyle("DLTblCellL", fontName=font_family, fontSize=7.5, alignment=0, leading=9, textColor=colors.HexColor("#1E293B"))
         tbl_cell_bold_left = ParagraphStyle("DLTblCellBL", fontName=font_bold, fontSize=7.5, alignment=0, leading=9, textColor=colors.HexColor("#0F172A"))
@@ -2286,10 +2412,10 @@ class ExportService:
 
             t_duty = Table(duty_table_data, colWidths=[28, 135, 145, 95, 75, 67])
             t_duty_style = [
-                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#1E293B")),
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#E5E7EB")),
                 ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
                 ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#64748B")),
                 ('TOPPADDING', (0, 0), (-1, -1), 2.5),
                 ('BOTTOMPADDING', (0, 0), (-1, -1), 2.5),
             ]
@@ -2323,9 +2449,9 @@ class ExportService:
                     ])
                 t_sub = Table(sub_table_data, colWidths=[45, 130, 50, 65, 155, 100])
                 t_sub_style = [
-                    ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#2563EB")),
+                    ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#E5E7EB")),
                     ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                    ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+                    ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#64748B")),
                     ('TOPPADDING', (0, 0), (-1, -1), 2),
                     ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
                 ]
@@ -2422,6 +2548,7 @@ class ExportService:
         Ay sonu öğretmenlerin fiili nöbet günlerini ve KBS sistemine girilecek
         3 saatlik nöbet ek ders tahakkukunu hesaplayıp resmi Excel (.xlsx) puantajı üretir.
         """
+        _ensure_openpyxl()
         import calendar
         wb = openpyxl.Workbook()
         ws = wb.active
@@ -2456,13 +2583,13 @@ class ExportService:
         font_title = Font(name="Calibri", size=13, bold=True, color="1E3A8A")
         font_sub = Font(name="Calibri", size=11, bold=True, color="334155")
         font_desc = Font(name="Calibri", size=9, italic=True, color="64748B")
-        font_hdr = Font(name="Calibri", size=9, bold=True, color="FFFFFF")
+        font_hdr = Font(name="Calibri", size=9, bold=True, color="0F172A")
         font_subhdr = Font(name="Calibri", size=8, bold=True, color="475569")
         font_cell = Font(name="Calibri", size=9)
         font_duty = Font(name="Calibri", size=10, bold=True, color="15803D")
         font_total = Font(name="Calibri", size=9, bold=True, color="1E293B")
 
-        fill_hdr = PatternFill("solid", fgColor="1E3A8A")
+        fill_hdr = PatternFill("solid", fgColor="E5E7EB")
         fill_weekend = PatternFill("solid", fgColor="E2E8F0")
         fill_duty = PatternFill("solid", fgColor="DCFCE7")  # Hafif yeşil nöbet hücresi
         fill_zebra = PatternFill("solid", fgColor="F8FAFC")
@@ -2523,7 +2650,7 @@ class ExportService:
             # Gün Sayısı
             cell_num = ws.cell(row=5, column=col_idx, value=d)
             cell_num.font = font_hdr
-            cell_num.fill = PatternFill("solid", fgColor="475569") if is_wknd else fill_hdr
+            cell_num.fill = PatternFill("solid", fgColor="D1D5DB") if is_wknd else fill_hdr
             cell_num.alignment = align_center
             cell_num.border = thin_border
 
@@ -2702,7 +2829,7 @@ class ExportService:
         ws[f"{get_column_letter(c_tot_duty - 2)}{cur_row}"].font = font_cell
         ws[f"{get_column_letter(c_tot_duty - 2)}{cur_row}"].alignment = align_center
 
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path = resolve_writable_output_path(Path(output_path))
         wb.save(output_path)
         logger.info(f"Aylık KBS Nöbet Puantaj Excel çıktısı oluşturuldu: {output_path}")
         return output_path
@@ -2714,6 +2841,7 @@ class ExportService:
         """
         Aylık nöbet çizelgesini çok sayfalı kitapçık PDF olarak üretir (Her hafta 1 tam yatay A4 sayfa).
         """
+        _ensure_reportlab()
         _register_pdf_fonts()
         weeks = get_month_weeks(year, month)
         if not weeks:
@@ -2726,6 +2854,7 @@ class ExportService:
         default_approval_date = weeks[0].strftime("%d.%m.%Y")
         today_str = approval_date.strip() if approval_date and approval_date.strip() else default_approval_date
 
+        output_path = resolve_writable_output_path(Path(output_path))
         doc = SimpleDocTemplate(
             str(output_path),
             pagesize=landscape(A4),
@@ -2757,7 +2886,7 @@ class ExportService:
             fontName=font_bold,
             fontSize=10.5,
             alignment=1,
-            textColor=colors.HexColor("#1E40AF"),
+            textColor=colors.HexColor("#0F172A"),
             leading=14
         )
         cell_style = ParagraphStyle(
@@ -2790,7 +2919,7 @@ class ExportService:
             name="MonthlyPdfSign",
             fontName=font_bold,
             fontSize=9,
-            alignment=2,
+            alignment=1,
             leading=12
         )
 
@@ -2846,7 +2975,15 @@ class ExportService:
                         elements.append(Paragraph(r_line.strip(), rules_style))
 
             elements.append(Spacer(1, 4))
-            elements.append(Paragraph(f"{today_str}<br/>{school.principal_name}<br/>Okul Müdürü", sign_style))
+            sign_tbl = Table(
+                [["", Paragraph(f"{today_str}<br/>{school.principal_name}<br/>Okul Müdürü", sign_style)]],
+                colWidths=[580, 200]
+            )
+            sign_tbl.setStyle(TableStyle([
+                ('ALIGN', (1, 0), (1, 0), 'CENTER'),
+                ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ]))
+            elements.append(sign_tbl)
 
             if idx < len(weeks):
                 elements.append(PageBreak())
@@ -2860,6 +2997,7 @@ class ExportService:
         """
         Aylık nöbet çizelgesini tek sayfada 4 veya 5 hafta alt alta kompakt formatta üretir.
         """
+        _ensure_reportlab()
         _register_pdf_fonts()
         weeks = get_month_weeks(year, month)
         if not weeks:
@@ -2873,13 +3011,14 @@ class ExportService:
         today_str = approval_date.strip() if approval_date and approval_date.strip() else default_approval_date
         num_weeks = len(weeks)
 
+        output_path = resolve_writable_output_path(Path(output_path))
         doc = SimpleDocTemplate(
             str(output_path),
             pagesize=landscape(A4),
             rightMargin=20,
             leftMargin=20,
-            topMargin=16,
-            bottomMargin=16
+            topMargin=14,
+            bottomMargin=12
         )
 
         font_family = "CustomArial" if _FONT_REGISTERED else "Helvetica"
@@ -2888,20 +3027,20 @@ class ExportService:
         f_hdr = 7.5 if num_weeks <= 4 else 7.0
         f_cell = 7.0 if num_weeks <= 4 else 6.5
         lead_cell = 8.0 if num_weeks <= 4 else 7.5
-        pad_tb = 2.0 if num_weeks <= 4 else 1.2
-        spacer_h = 4 if num_weeks <= 4 else 2
+        pad_tb = 1.8 if num_weeks <= 4 else 1.0
+        spacer_h = 3 if num_weeks <= 4 else 1.5
 
         title_style = ParagraphStyle(name="CompPdfT", fontName=font_bold, fontSize=10, alignment=1, leading=12)
-        sub_style = ParagraphStyle(name="CompPdfS", fontName=font_bold, fontSize=9, alignment=1, textColor=colors.HexColor("#1E3A8A"), leading=11)
-        sign_style = ParagraphStyle(name="CompPdfSign", fontName=font_bold, fontSize=7.5, alignment=2, leading=9)
-        week_hdr_style = ParagraphStyle(name="CompPdfWH", fontName=font_bold, fontSize=7.5, alignment=0, textColor=colors.white, leading=9)
-        tbl_hdr_style = ParagraphStyle(name="CompPdfTH", fontName=font_bold, fontSize=f_hdr, alignment=1, leading=f_hdr + 1)
-        tbl_cell_style = ParagraphStyle(name="CompPdfTC", fontName=font_family, fontSize=f_cell, alignment=1, leading=lead_cell)
+        sub_style = ParagraphStyle(name="CompPdfS", fontName=font_bold, fontSize=9, alignment=1, textColor=colors.HexColor("#0F172A"), leading=11)
+        sign_style = ParagraphStyle(name="CompPdfSign", fontName=font_bold, fontSize=7.5, alignment=1, textColor=colors.HexColor("#0F172A"), leading=9.5)
+        week_hdr_style = ParagraphStyle(name="CompPdfWH", fontName=font_bold, fontSize=7.5, alignment=0, textColor=colors.HexColor("#0F172A"), leading=9)
+        tbl_hdr_style = ParagraphStyle(name="CompPdfTH", fontName=font_bold, fontSize=f_hdr, alignment=1, textColor=colors.HexColor("#0F172A"), leading=f_hdr + 1)
+        tbl_cell_style = ParagraphStyle(name="CompPdfTC", fontName=font_family, fontSize=f_cell, alignment=1, textColor=colors.HexColor("#0F172A"), leading=lead_cell)
 
         elements = []
         elements.append(Paragraph(f"T.C. {school.district.upper()} KAYMAKAMLIĞI — {school.name} MÜDÜRLÜĞÜ", title_style))
         elements.append(Paragraph(f"{month_name.upper()} {year} AYI TOPLU NÖBET ÇİZELGESİ (TÜM HAFTALAR) - {school.academic_year}", sub_style))
-        elements.append(Spacer(1, 4))
+        elements.append(Spacer(1, 3))
 
         for idx, w_date in enumerate(weeks, 1):
             w_str = w_date.isoformat()
@@ -2912,10 +3051,12 @@ class ExportService:
             w_banner = Table(
                 [[Paragraph(f"<b>  {idx}. HAFTA: {date_range_str}</b>", week_hdr_style)]],
                 colWidths=[790],
-                rowHeights=[13]
+                rowHeights=[12]
             )
             w_banner.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#1E40AF')),
+                ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#E5E7EB')),
+                ('BOX', (0, 0), (-1, -1), 0.8, colors.HexColor('#334155')),
+                ('LINEBELOW', (0, 0), (-1, -1), 0.8, colors.HexColor('#334155')),
                 ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
                 ('BOTTOMPADDING', (0, 0), (-1, -1), 1),
                 ('TOPPADDING', (0, 0), (-1, -1), 1),
@@ -2936,11 +3077,11 @@ class ExportService:
             col_widths = [day_col_w] + [loc_col_w] * len(locations)
             pdf_table = Table(table_data, colWidths=col_widths)
             pdf_table.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#F1F5F9')),
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#F3F4F6')),
                 ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
                 ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                ('INNERGRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#CBD5E1')),
-                ('BOX', (0, 0), (-1, -1), 0.8, colors.HexColor('#94A3B8')),
+                ('INNERGRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#94A3B8')),
+                ('BOX', (0, 0), (-1, -1), 0.8, colors.HexColor('#334155')),
                 ('TOPPADDING', (0, 0), (-1, -1), pad_tb),
                 ('BOTTOMPADDING', (0, 0), (-1, -1), pad_tb),
             ]))
@@ -2948,8 +3089,18 @@ class ExportService:
             if idx < num_weeks:
                 elements.append(Spacer(1, spacer_h))
 
-        elements.append(Spacer(1, 4))
-        elements.append(Paragraph(f"{today_str} — {school.principal_name} (Okul Müdürü)", sign_style))
+        elements.append(Spacer(1, 3))
+        sign_tbl = Table(
+            [["", Paragraph(f"{today_str}<br/>{school.principal_name}<br/>Okul Müdürü", sign_style)]],
+            colWidths=[600, 190]
+        )
+        sign_tbl.setStyle(TableStyle([
+            ('ALIGN', (1, 0), (1, 0), 'CENTER'),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('TOPPADDING', (0, 0), (-1, -1), 2),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+        ]))
+        elements.append(sign_tbl)
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         doc.build(elements)
@@ -2961,6 +3112,7 @@ class ExportService:
         Aylık nöbet çizelgesini Excel (.xlsx) formatında üretir.
         Genel sayfada tüm haftalar alt alta yer alır, ayrıca her hafta için ayrı çalışma sayfası eklenir.
         """
+        _ensure_openpyxl()
         weeks = get_month_weeks(year, month)
         if not weeks:
             raise ValueError(f"{year}-{month} için geçerli çalışma haftası bulunamadı.")
@@ -2976,10 +3128,10 @@ class ExportService:
         ws_all = wb.active
         ws_all.title = f"Aylık Genel ({month_name})"
 
-        header_font = Font(name="Calibri", size=13, bold=True, color="1E3A8A")
+        header_font = Font(name="Calibri", size=13, bold=True, color="0F172A")
         sub_font = Font(name="Calibri", size=11, bold=True, color="1E293B")
-        week_banner_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-        week_banner_fill = PatternFill(start_color="1E40AF", end_color="1E40AF", fill_type="solid")
+        week_banner_font = Font(name="Calibri", size=11, bold=True, color="0F172A")
+        week_banner_fill = PatternFill(start_color="E5E7EB", end_color="E5E7EB", fill_type="solid")
 
         tbl_hdr_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
         tbl_hdr_fill = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
@@ -3131,7 +3283,7 @@ class ExportService:
                 col_letter = get_column_letter(col[0].column)
                 ws_w.column_dimensions[col_letter].width = max(max_len + 4, 16)
 
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path = resolve_writable_output_path(Path(output_path))
         wb.save(output_path)
         logger.info(f"Aylık Nöbet Çizelgesi Excel çıktısı oluşturuldu: {output_path}")
         return output_path

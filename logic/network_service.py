@@ -242,7 +242,11 @@ class NetworkHostService:
         NobetHTTPHandler.school_name = self.school_name
         try:
             self._http_server = ThreadingHTTPServer(("0.0.0.0", HTTP_PORT), NobetHTTPHandler)
-            self._http_thread = threading.Thread(target=self._http_server.serve_forever, daemon=True)
+            self._http_thread = threading.Thread(
+                target=self._http_server.serve_forever,
+                kwargs={"poll_interval": 0.1},
+                daemon=True
+            )
             self._http_thread.start()
             logger.info(f"NobetMatik HTTP sunucusu başlatıldı: port {HTTP_PORT}")
         except Exception as e:
@@ -283,18 +287,25 @@ class NetworkHostService:
 
         sock.close()
 
-    def stop(self):
+    def stop(self, wait: bool = True):
         """Sunucu ve anons servisini kapatır."""
         self.is_running = False
         self._stop_event.set()
 
-        if self._http_server:
-            try:
-                self._http_server.shutdown()
-                self._http_server.server_close()
-            except Exception:
-                pass
-            self._http_server = None
+        srv = self._http_server
+        self._http_server = None
+        if srv:
+            def _shutdown_http(s):
+                try:
+                    s.shutdown()
+                    s.server_close()
+                except Exception:
+                    pass
+
+            if wait:
+                _shutdown_http(srv)
+            else:
+                threading.Thread(target=_shutdown_http, args=(srv,), daemon=True).start()
 
         # Paylaşımı arka planda sessizce kaldır, kapanışı bekletme
         threading.Thread(target=remove_windows_share, args=(SHARE_NAME,), daemon=True).start()
@@ -654,9 +665,9 @@ def is_global_host_running() -> bool:
     global _global_host_service
     return _global_host_service is not None and _global_host_service.is_running
 
-def stop_global_host_service():
+def stop_global_host_service(wait: bool = True):
     global _global_host_service
     if _global_host_service and _global_host_service.is_running:
-        _global_host_service.stop()
+        _global_host_service.stop(wait=wait)
         _global_host_service = None
 

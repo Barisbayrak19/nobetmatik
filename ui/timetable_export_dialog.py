@@ -207,8 +207,8 @@ class TimetableExportDialog(tk.Toplevel):
         if not out_path:
             return
         try:
-            self.export_service.export_teacher_timetable_pdf(Path(out_path), teacher_id=t_id)
-            self._notify_export_success(out_path)
+            saved_path = self.export_service.export_teacher_timetable_pdf(Path(out_path), teacher_id=t_id)
+            self._notify_export_success(str(saved_path))
         except Exception as e:
             logger.error(f"Öğretmen PDF çıktısı hatası: {e}")
             messagebox.showerror("Hata", f"PDF belgesi oluşturulurken hata oluştu:\n{e}", parent=self)
@@ -228,8 +228,8 @@ class TimetableExportDialog(tk.Toplevel):
         if not out_path:
             return
         try:
-            self.export_service.export_teacher_timetable_excel(Path(out_path), teacher_id=t_id)
-            self._notify_export_success(out_path)
+            saved_path = self.export_service.export_teacher_timetable_excel(Path(out_path), teacher_id=t_id)
+            self._notify_export_success(str(saved_path))
         except Exception as e:
             logger.error(f"Öğretmen Excel çıktısı hatası: {e}")
             messagebox.showerror("Hata", f"Excel dosyası oluşturulurken hata oluştu:\n{e}", parent=self)
@@ -372,8 +372,8 @@ class TimetableExportDialog(tk.Toplevel):
         if not out_path:
             return
         try:
-            self.export_service.export_class_timetable_pdf(Path(out_path), class_name=c_name)
-            self._notify_export_success(out_path)
+            saved_path = self.export_service.export_class_timetable_pdf(Path(out_path), class_name=c_name)
+            self._notify_export_success(str(saved_path))
         except Exception as e:
             logger.error(f"Sınıf PDF çıktısı hatası: {e}")
             messagebox.showerror("Hata", f"PDF belgesi oluşturulurken hata oluştu:\n{e}", parent=self)
@@ -393,8 +393,8 @@ class TimetableExportDialog(tk.Toplevel):
         if not out_path:
             return
         try:
-            self.export_service.export_class_timetable_excel(Path(out_path), class_name=c_name)
-            self._notify_export_success(out_path)
+            saved_path = self.export_service.export_class_timetable_excel(Path(out_path), class_name=c_name)
+            self._notify_export_success(str(saved_path))
         except Exception as e:
             logger.error(f"Sınıf Excel çıktısı hatası: {e}")
             messagebox.showerror("Hata", f"Excel dosyası oluşturulurken hata oluştu:\n{e}", parent=self)
@@ -451,8 +451,8 @@ class TimetableExportDialog(tk.Toplevel):
         if not out_path:
             return
         try:
-            self.export_service.export_master_timetable_excel(Path(out_path))
-            self._notify_export_success(out_path)
+            saved_path = self.export_service.export_master_timetable_excel(Path(out_path))
+            self._notify_export_success(str(saved_path))
         except Exception as e:
             logger.error(f"Genel Çarşaf Excel hatası: {e}")
             messagebox.showerror("Hata", f"Çarşaf program oluşturulurken hata oluştu:\n{e}", parent=self)
@@ -506,8 +506,8 @@ class TimetableExportDialog(tk.Toplevel):
         if not out_path:
             return
         try:
-            self.export_service.export_free_periods_excel(Path(out_path))
-            self._notify_export_success(out_path)
+            saved_path = self.export_service.export_free_periods_excel(Path(out_path))
+            self._notify_export_success(str(saved_path))
         except Exception as e:
             logger.error(f"Boş ders çizelgesi hatası: {e}")
             messagebox.showerror("Hata", f"Boş ders çizelgesi oluşturulurken hata oluştu:\n{e}", parent=self)
