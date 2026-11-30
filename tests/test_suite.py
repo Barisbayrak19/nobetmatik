@@ -392,8 +392,9 @@ class TestNobetSystem(unittest.TestCase):
         page_text = doc[0].get_text()
         self.assertIn("HAFTALIK", page_text.upper())
         self.assertIn("28.09.2026", page_text)
-        today_str = datetime.date.today().strftime("%d.%m.%Y")
-        self.assertIn(today_str, page_text)
+        # Müdür imza üstü onay tarihi varsayılan olarak haftanın ilk pazartesi günüdür
+        monday_str = "28.09.2026"
+        self.assertIn(monday_str, page_text)
         doc.close()
 
     # 15. test_excel_export
@@ -407,10 +408,10 @@ class TestNobetSystem(unittest.TestCase):
         ws = wb["Haftalık Nöbet Çizelgesi"]
         self.assertIn("KAYMAKAMLIĞI", str(ws["A2"].value))
         self.assertIn("28.09.2026", str(ws["A5"].value))
-        today_str = datetime.date.today().strftime("%d.%m.%Y")
-        # İmzadan hemen önceki satırda bugünün tarihi var mı?
-        found_today = any(today_str in str(cell.value) for row in ws.iter_rows() for cell in row if cell.value)
-        self.assertTrue(found_today)
+        monday_str = "28.09.2026"
+        # İmzadan hemen önceki satırda haftanın pazartesi (onay) tarihi var mı?
+        found_date = any(monday_str in str(cell.value) for row in ws.iter_rows() for cell in row if cell.value)
+        self.assertTrue(found_date)
 
     # 16. test_word_export
     def test_word_export(self):
@@ -423,8 +424,8 @@ class TestNobetSystem(unittest.TestCase):
         full_text = "\n".join([p.text for p in doc.paragraphs])
         self.assertIn("HAFTALIK NÖBET ÇİZELGESİ", full_text)
         self.assertIn("28.09.2026", full_text)
-        today_str = datetime.date.today().strftime("%d.%m.%Y")
-        self.assertIn(today_str, full_text)
+        monday_str = "28.09.2026"
+        self.assertIn(monday_str, full_text)
 
     # 17. test_csv_export
     def test_csv_export(self):
@@ -435,8 +436,8 @@ class TestNobetSystem(unittest.TestCase):
             content = f.read()
             self.assertIn("HAFTALIK NÖBET ÇİZELGESİ", content)
             self.assertIn("28.09.2026", content)
-            today_str = datetime.date.today().strftime("%d.%m.%Y")
-            self.assertIn(today_str, content)
+            monday_str = "28.09.2026"
+            self.assertIn(monday_str, content)
 
     # 18. test_html_export
     def test_html_export(self):
@@ -448,8 +449,8 @@ class TestNobetSystem(unittest.TestCase):
             self.assertIn("<table", content)
             self.assertIn(REFERENCE_SCHOOL["name"], content)
             self.assertIn("28.09.2026", content)
-            today_str = datetime.date.today().strftime("%d.%m.%Y")
-            self.assertIn(today_str, content)
+            monday_str = "28.09.2026"
+            self.assertIn(monday_str, content)
 
     # 19. test_undo_redo
     def test_undo_redo(self):

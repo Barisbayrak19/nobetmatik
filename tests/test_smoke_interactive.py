@@ -23,8 +23,9 @@ class SmokeInteractiveTest(unittest.TestCase):
         first_cell = cells[0]
         # Hücre sınır rengi ve relief kontrolü
         self.assertEqual(first_cell.cget("relief"), "flat")
-        self.assertEqual(first_cell.cget("highlightthickness"), 1)
-        self.assertIn(first_cell.cget("highlightbackground"), ["#E5E5EA", "#E2E8F0", "#CBD5E1", "#64748B", "#94A3B8", "#2563EB", "#34D399"])
+        expected_bw = 2 if getattr(first_cell, "is_today", False) else theme.GRID_BORDER_WIDTH
+        self.assertEqual(first_cell.cget("highlightthickness"), expected_bw)
+        self.assertIn(first_cell.cget("highlightbackground"), ["#E5E5EA", "#E2E8F0", "#CBD5E1", "#64748B", "#94A3B8", "#2563EB", "#34D399", "#059669"])
 
         # 2. Hücre seçimi (Seçili hücre 2px mavi vurgu almalı)
         first_cell._on_press(type("Event", (), {"x": 10, "y": 10})())

@@ -23,7 +23,8 @@ from core.config import APP_VERSION, DEFAULT_GITHUB_REPO
 from core.logger import logger
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_PRIMARY_HOVER, COLOR_SECONDARY, COLOR_SUCCESS,
-    COLOR_DANGER, COLOR_BORDER, COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY, create_modern_button
+    COLOR_DANGER, COLOR_BORDER, COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY,
+    create_modern_button, fit_window_to_screen
 )
 from logic.network_service import (
     get_global_host_service, is_global_host_running, stop_global_host_service,
@@ -121,8 +122,8 @@ class SettingsView(ctk.CTkFrame):
         w_val = self.db.get_setting("font_weight_teacher", "bold")
         self.font_weight_teacher_var = tk.StringVar(value="Normal" if "normal" in w_val.lower() else "Kalın (Bold)")
 
-        self.grid_border_width_var = tk.StringVar(value=self.db.get_setting("grid_border_width", "1"))
-        self.grid_cell_radius_var = tk.StringVar(value=self.db.get_setting("grid_cell_radius", "6"))
+        self.grid_border_width_var = tk.StringVar(value=self.db.get_setting("grid_border_width", "0"))
+        self.grid_cell_radius_var = tk.StringVar(value=self.db.get_setting("grid_cell_radius", "8"))
         col_setting = self.db.get_setting("grid_border_color", "#CBD5E1")
         if col_setting and col_setting.upper() == "#94A3B8":
             col_setting = "#CBD5E1"
@@ -1215,7 +1216,7 @@ class SettingsView(ctk.CTkFrame):
         self.font_family_var.set("Segoe UI")
         self.grid_border_width_var.set("1")
         self.grid_border_color_var.set("#CBD5E1")
-        self.grid_cell_radius_var.set("6")
+        self.grid_cell_radius_var.set("8")
         self._set_preset("Standart (%100 - Önerilen)")
 
     def _update_appearance_preview(self):
@@ -2009,11 +2010,10 @@ class SettingsDialog(tk.Toplevel):
     def __init__(self, parent: tk.Widget, db: Database, on_saved: Optional[Callable[[], None]] = None):
         super().__init__(parent)
         self.title("⚙️ Sistem ve Okul Yönetim Ayarları")
-        self.geometry("920x680")
-        self.minsize(760, 560)
         self.transient(parent)
         self.view = SettingsView(self, db, on_saved=on_saved, on_finish=self.destroy)
         self.view.pack(fill="both", expand=True)
+        fit_window_to_screen(self, 920, 640, min_w=720, min_h=480, parent=parent)
 
     def __getattr__(self, name):
         if "view" in self.__dict__ and hasattr(self.view, name):

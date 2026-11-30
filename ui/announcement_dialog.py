@@ -11,7 +11,7 @@ from core.database import Database
 from logic.announcement_service import AnnouncementService, Announcement
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_SECONDARY, COLOR_SUCCESS,
-    COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY
+    COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY, fit_window_to_screen
 )
 
 
@@ -22,8 +22,6 @@ class AnnouncementDialog(tk.Toplevel):
         self.announcements = announcements or AnnouncementService.fetch_announcements()
 
         self.title("📢 Geliştirici Duyuruları ve Mesajları")
-        self.geometry("840x580")
-        self.minsize(740, 500)
         self.transient(parent)
         self.grab_set()
 
@@ -31,6 +29,7 @@ class AnnouncementDialog(tk.Toplevel):
 
         self._build_ui()
         self._populate_list()
+        fit_window_to_screen(self, 840, 580, min_w=640, min_h=440, parent=parent)
 
     def _build_ui(self):
         # 1. Üst Başlık
@@ -120,7 +119,7 @@ class AnnouncementDialog(tk.Toplevel):
             text="",
             font=(FONT_FAMILY, 12, "bold"),
             fg=COLOR_TEXT_MAIN,
-            wraplength=480,
+            wraplength=420,
             justify="left",
             anchor="w"
         )
@@ -175,6 +174,7 @@ class AnnouncementDialog(tk.Toplevel):
             pady=10,
             bd=1,
             relief="solid",
+            width=38,
             height=12
         )
         self.txt_content.pack(fill="both", expand=True, pady=(0, 10))

@@ -67,6 +67,18 @@ class MoveOrSwapCommand(Command):
             logger.warning("Hedef hücredeki nöbet sabitlenmiştir, takas yapılamaz.")
             return False
 
+        if self.db.is_slot_closed(self.src_day, self.src_loc, self.src_slot):
+            self.error_message = "Kaynak gün ve nöbet yeri kapalı olduğu için taşınamaz."
+            logger.warning(self.error_message)
+            return False
+
+        if self.db.is_slot_closed(self.tgt_day, self.tgt_loc, self.tgt_slot):
+            self.error_message = "Hedef gün ve nöbet yeri kapalıdır. Önce slotu açınız."
+            logger.warning(self.error_message)
+            return False
+
+        closed_slots = self.db.get_closed_slots()
+
         # Çakışma kontrolü (Aynı gün 2. nöbet engeli)
         days_map = {d.id: d.name for d in self.db.get_days()}
         src_teacher_obj = self.db.get_teacher_by_id(src_assign.teacher_id)
@@ -77,7 +89,9 @@ class MoveOrSwapCommand(Command):
             tgt_day_name = days_map.get(self.tgt_day, "bu")
             src_other_on_tgt_day = [
                 a for a in assignments
-                if a.day_id == self.tgt_day and a.teacher_id == src_assign.teacher_id and not (a.location_id == self.tgt_loc and a.slot_index == self.tgt_slot)
+                if a.day_id == self.tgt_day and a.teacher_id == src_assign.teacher_id
+                and (a.day_id, a.location_id, a.slot_index) not in closed_slots
+                and not (a.location_id == self.tgt_loc and a.slot_index == self.tgt_slot)
             ]
             if src_other_on_tgt_day:
                 self.error_message = f"{src_teacher_name} {tgt_day_name} günü başka bir nöbette görevli olduğu için buraya atanamaz."
@@ -100,7 +114,9 @@ class MoveOrSwapCommand(Command):
             src_day_name = days_map.get(self.src_day, "bu")
             tgt_other_on_src_day = [
                 a for a in assignments
-                if a.day_id == self.src_day and a.teacher_id == tgt_assign.teacher_id and not (a.location_id == self.src_loc and a.slot_index == self.src_slot)
+                if a.day_id == self.src_day and a.teacher_id == tgt_assign.teacher_id
+                and (a.day_id, a.location_id, a.slot_index) not in closed_slots
+                and not (a.location_id == self.src_loc and a.slot_index == self.src_slot)
             ]
             if tgt_other_on_src_day:
                 self.error_message = f"{tgt_teacher_name} {src_day_name} günü başka bir nöbette görevli olduğu için takas yapılamaz."
@@ -175,12 +191,20 @@ class AssignTeacherCommand(Command):
     def __init__(self, db: Database, assignment: Assignment, new_teacher_id: Optional[str]):
         self.db = db
         self.assignment_id = assignment.id
+        self.day_id = assignment.day_id
+        self.location_id = assignment.location_id
+        self.slot_index = assignment.slot_index
         self.old_teacher_id = assignment.teacher_id
         self.new_teacher_id = new_teacher_id
         self.error_message: Optional[str] = None
         self.description = "Öğretmen Atama" if new_teacher_id else "Atama Kaldırma"
 
     def execute(self) -> bool:
+        if self.new_teacher_id and self.db.is_slot_closed(self.day_id, self.location_id, self.slot_index):
+            self.error_message = "Bu gün ve nöbet yeri kapalı olduğu için öğretmen atanamaz. Önce slotu açınız."
+            logger.warning(self.error_message)
+            return False
+
         assign = self.db.get_assignment_by_id(self.assignment_id)
         if not assign:
             return False
@@ -189,6 +213,11 @@ class AssignTeacherCommand(Command):
             return False
 
         if self.new_teacher_id:
+            if self.db.is_slot_closed(assign.day_id, assign.location_id, assign.slot_index):
+                self.error_message = "Bu gün ve nöbet yeri kapalı olduğu için öğretmen atanamaz. Önce slotu açınız."
+                logger.warning(self.error_message)
+                return False
+
             days_map = {d.id: d.name for d in self.db.get_days()}
             d_name = days_map.get(assign.day_id, "")
             t_obj = self.db.get_teacher_by_id(self.new_teacher_id)
@@ -203,10 +232,13 @@ class AssignTeacherCommand(Command):
                     logger.warning(self.error_message)
                     return False
 
+            closed_slots = self.db.get_closed_slots()
             assignments = self.db.get_assignments_for_week(assign.week_start)
             same_day_assigns = [
                 a for a in assignments
-                if a.day_id == assign.day_id and a.teacher_id == self.new_teacher_id and a.id != assign.id
+                if a.day_id == assign.day_id and a.teacher_id == self.new_teacher_id
+                and a.id != assign.id
+                and (a.day_id, a.location_id, a.slot_index) not in closed_slots
             ]
             if same_day_assigns:
                 self.error_message = f"{t_name} {d_name} günü zaten başka bir nöbete atanmıştır."
@@ -223,6 +255,53 @@ class AssignTeacherCommand(Command):
             return False
         assign.teacher_id = self.old_teacher_id
         self.db.save_assignment(assign)
+        return True
+
+
+class ToggleClosedSlotCommand(Command):
+    """Belirli bir (gün, nöbet yeri, slot) kombinasyonunu kalıcı olarak kapatır veya açar."""
+    def __init__(
+        self,
+        db: Database,
+        week_start: str,
+        day_id: str,
+        location_id: str,
+        slot_index: int,
+        closed: bool,
+        reason: str = ""
+    ):
+        self.db = db
+        self.week_start = week_start
+        self.day_id = day_id
+        self.location_id = location_id
+        self.slot_index = int(slot_index)
+        self.closed = bool(closed)
+        self.reason = reason or ""
+        self.old_closed: bool = False
+        self.old_assign: Optional[Assignment] = None
+        self.description = "Nöbet Slotu Kapatıldı" if self.closed else "Nöbet Slotu Açıldı"
+
+    def execute(self) -> bool:
+        self.old_closed = self.db.is_slot_closed(self.day_id, self.location_id, self.slot_index)
+        assignments = self.db.get_assignments_for_week(self.week_start)
+        found = next(
+            (a for a in assignments
+             if a.day_id == self.day_id and a.location_id == self.location_id and a.slot_index == self.slot_index),
+            None
+        )
+        self.old_assign = copy.deepcopy(found) if found else None
+
+        self.db.set_slot_closed(self.day_id, self.location_id, self.slot_index, self.closed, self.reason)
+        if self.closed and found and (found.teacher_id or found.fixed):
+            found.teacher_id = None
+            found.fixed = False
+            self.db.save_assignment(found)
+        return True
+
+    def undo(self) -> bool:
+        self.db.set_slot_closed(self.day_id, self.location_id, self.slot_index, self.old_closed, self.reason)
+        if self.old_assign:
+            self.db.save_assignment(self.old_assign)
         return True
 
 
@@ -281,19 +360,22 @@ class ShiftScheduleCommand(Command):
         self.old_assignments = [copy.deepcopy(a) for a in assignments]
         days = self.db.get_days()
         locations = self.db.get_locations(active_only=True)
+        closed_slots = self.db.get_closed_slots()
 
         assign_map = {(a.day_id, a.location_id, a.slot_index): a for a in assignments}
         new_teacher_map: Dict[Tuple[str, str, int], Optional[str]] = {}
 
         if self.shift_type == "day":
-            # Gün bazlı kaydırma: Her yer ve slot için günler arasında rotasyon
+            # Gün bazlı kaydırma: Her yer ve slot için günler arasında rotasyon (kapalı slotlar hariç)
             for loc in locations:
                 for slot in range(loc.capacity):
                     if self.preserve_fixed:
-                        # Sabit olmayan günleri belirle; döngüyü sadece bunlar arasında kur
+                        # Sabit olmayan ve kapalı olmayan günleri belirle; döngüyü sadece bunlar arasında kur
                         unfixed_days = [
                             d for d in days
-                            if (d.id, loc.id, slot) in assign_map and not assign_map[(d.id, loc.id, slot)].fixed
+                            if (d.id, loc.id, slot) in assign_map
+                            and (d.id, loc.id, slot) not in closed_slots
+                            and not assign_map[(d.id, loc.id, slot)].fixed
                         ]
                         teachers = [assign_map[(d.id, loc.id, slot)].teacher_id for d in unfixed_days]
                         num_unfixed = len(unfixed_days)
@@ -302,8 +384,12 @@ class ShiftScheduleCommand(Command):
                                 src_i = (i - self.steps) % num_unfixed
                                 new_teacher_map[(d.id, loc.id, slot)] = teachers[src_i]
                     else:
-                        # Sabit gözetilmeksizin tüm günler rotasyona girer
-                        valid_days = [d for d in days if (d.id, loc.id, slot) in assign_map]
+                        # Sabit gözetilmeksizin kapalı olmayan tüm günler rotasyona girer
+                        valid_days = [
+                            d for d in days
+                            if (d.id, loc.id, slot) in assign_map
+                            and (d.id, loc.id, slot) not in closed_slots
+                        ]
                         teachers = [assign_map[(d.id, loc.id, slot)].teacher_id for d in valid_days]
                         num_days = len(valid_days)
                         if num_days > 1:
@@ -312,13 +398,13 @@ class ShiftScheduleCommand(Command):
                                 new_teacher_map[(d.id, loc.id, slot)] = teachers[src_i]
 
         elif self.shift_type == "location":
-            # Yer bazlı kaydırma: Her gün için nöbet yerleri arasında rotasyon
+            # Yer bazlı kaydırma: Her gün için nöbet yerleri arasında rotasyon (kapalı slotlar hariç)
             for d in days:
                 slots_on_day = []
                 for loc in locations:
                     for slot in range(loc.capacity):
                         key = (d.id, loc.id, slot)
-                        if key in assign_map:
+                        if key in assign_map and key not in closed_slots:
                             slots_on_day.append((loc.id, slot))
 
                 if self.preserve_fixed:
@@ -395,9 +481,13 @@ class CopyWeekCommand(Command):
         if not src_assignments:
             return False
 
-        # Önce kaynak haftanın atamalarını hedef haftaya birebir aktar
+        closed_slots = self.db.get_closed_slots()
+
+        # Önce kaynak haftanın atamalarını hedef haftaya birebir aktar (kapalı slotlar hariç)
         self.db.clear_week_assignments(self.target_week, preserve_fixed=False)
         for a in src_assignments:
+            if (a.day_id, a.location_id, a.slot_index) in closed_slots:
+                continue
             new_assign = Assignment(
                 week_start=self.target_week,
                 day_id=a.day_id,
@@ -454,12 +544,13 @@ class DutyService:
         locations = self.db.get_locations(active_only=True)
         assignments = self.db.get_assignments_for_week(week_start)
         teachers = {t.id: t for t in self.db.get_teachers()}
+        closed_slots = self.db.get_closed_slots()
 
         assign_map: Dict[Tuple[str, str, int], Assignment] = {}
         for a in assignments:
             assign_map[(a.day_id, a.location_id, a.slot_index)] = a
 
-        # Eksik slotlar varsa otomatik oluştur
+        # Eksik slotlar varsa otomatik oluştur (kapalı slotlar DB'ye yazılmaz, bellekte tutulur)
         for d in days:
             for loc in locations:
                 for slot in range(loc.capacity):
@@ -472,14 +563,16 @@ class DutyService:
                             slot_index=slot,
                             teacher_id=None
                         )
-                        self.db.save_assignment(new_assign)
+                        if key not in closed_slots:
+                            self.db.save_assignment(new_assign)
                         assign_map[key] = new_assign
 
         return {
             "days": days,
             "locations": locations,
             "assignments": assign_map,
-            "teachers": teachers
+            "teachers": teachers,
+            "closed_slots": closed_slots
         }
 
     def move_or_swap(
@@ -520,6 +613,27 @@ class DutyService:
         cmd = ToggleFixedCommand(self.db, assignment_id)
         return self.undo_manager.execute_command(cmd)
 
+    def set_slot_closed(
+        self,
+        week_start: str,
+        day_id: str,
+        location_id: str,
+        slot_index: int,
+        closed: bool,
+        reason: str = ""
+    ) -> bool:
+        self.last_error = None
+        cmd = ToggleClosedSlotCommand(
+            self.db,
+            week_start=week_start,
+            day_id=day_id,
+            location_id=location_id,
+            slot_index=slot_index,
+            closed=closed,
+            reason=reason
+        )
+        return self.undo_manager.execute_command(cmd)
+
     def shift_schedule(
         self,
         week_start: str,
@@ -555,6 +669,173 @@ class DutyService:
             preserve_fixed=preserve_fixed
         )
         return self.undo_manager.execute_command(cmd)
+
+    def get_fixed_duty_rules(self, month_weeks: Optional[List[Any]] = None) -> Dict[Tuple[str, str, int], str]:
+        """
+        Sistemdeki ve belirtilen haftalardaki tüm sabit (kilitli) nöbet kurallarını tespit eder.
+        Dönüş: (day_id, location_id, slot_index) -> teacher_id
+        """
+        fixed_rules: Dict[Tuple[str, str, int], str] = {}
+        # 1. Veritabanındaki tüm haftalarda fixed=1 olan kayıtlar
+        try:
+            with self.db.get_connection() as conn:
+                rows = conn.execute(
+                    "SELECT DISTINCT teacher_id, day_id, location_id, slot_index FROM assignments WHERE fixed = 1 AND teacher_id IS NOT NULL AND teacher_id != ''"
+                ).fetchall()
+                for r in rows:
+                    fixed_rules[(r["day_id"], r["location_id"], r["slot_index"])] = r["teacher_id"]
+        except Exception as e:
+            logger.warning(f"Sabit nöbet kuralları okunurken hata: {e}")
+
+        # 2. Eğer ayın haftaları verilmişse, o haftalardaki fixed=True olanları da ekle
+        if month_weeks:
+            for w in month_weeks:
+                w_str = w.isoformat() if hasattr(w, "isoformat") else str(w)
+                for a in self.db.get_assignments_for_week(w_str):
+                    if a.fixed and a.teacher_id:
+                        fixed_rules[(a.day_id, a.location_id, a.slot_index)] = a.teacher_id
+
+        return fixed_rules
+
+    def populate_month_with_rotation(
+        self,
+        year: int,
+        month: int,
+        base_week: Optional[str] = None,
+        shift_mode: str = "shift_loc",
+        preserve_fixed: bool = True,
+        overwrite: bool = True
+    ) -> Tuple[bool, int, str]:
+        """
+        Seçilen ayın bir haftasını baz alarak diğer tüm haftaları yer rotasyonuyla doldurur.
+        Sabitlenmiş (kilitli) nöbetçiler preserve_fixed=True ise yerinde kesinlikle sabit kalır;
+        diğer nöbetçiler kendi aralarında sıralı kayar.
+        """
+        from logic.export_service import get_month_weeks, TURKISH_MONTH_NAMES
+        weeks = get_month_weeks(year, month)
+        if not weeks:
+            return False, 0, f"{year}-{month} için geçerli çalışma haftası bulunamadı."
+
+        weeks_str = [w.isoformat() for w in weeks]
+        month_name = TURKISH_MONTH_NAMES.get(month, f"{month}. Ay")
+
+        # Baz alınacak haftayı belirle
+        base_idx = -1
+        if base_week and base_week in weeks_str:
+            base_idx = weeks_str.index(base_week)
+        else:
+            # Ataması olan ilk haftayı bul
+            for i, w_s in enumerate(weeks_str):
+                if self.db.has_assigned_duties_for_week(w_s):
+                    base_idx = i
+                    break
+
+        if base_idx == -1:
+            return False, 0, f"{month_name} {year} ayında henüz nöbet dağıtımı yapılmış bir hafta bulunamadı. Lütfen önce bir haftayı doldurun."
+
+        base_week_str = weeks_str[base_idx]
+        base_assigns = self.db.get_assignments_for_week(base_week_str)
+        if not base_assigns or not any(a.teacher_id for a in base_assigns):
+            return False, 0, f"Baz alınan {base_idx + 1}. haftada ({weeks[base_idx].strftime('%d.%m.%Y')}) nöbet ataması bulunamadı."
+
+        # Sabit nöbet kurallarını topla
+        fixed_rules = self.get_fixed_duty_rules(weeks) if preserve_fixed else {}
+
+        # Baz haftadaki atamaları haritala ve sabitleri garantiye al
+        assign_map: Dict[Tuple[str, str, int], Assignment] = {
+            (a.day_id, a.location_id, a.slot_index): copy.deepcopy(a) for a in base_assigns
+        }
+
+        days = self.db.get_days()
+        locations = self.db.get_locations(active_only=True)
+        closed_slots = self.db.get_closed_slots()
+
+        # Baz haftada sabit nöbetçilerin yerlerini sağlama al (kapalı slotlar hariç)
+        if preserve_fixed and fixed_rules:
+            for (d_id, l_id, s), fixed_t_id in fixed_rules.items():
+                if (d_id, l_id, s) in closed_slots:
+                    continue
+                if (d_id, l_id, s) in assign_map:
+                    cur_t = assign_map[(d_id, l_id, s)].teacher_id
+                    if cur_t != fixed_t_id:
+                        for (other_d, other_l, other_s), other_a in list(assign_map.items()):
+                            if other_d == d_id and other_a.teacher_id == fixed_t_id:
+                                assign_map[(other_d, other_l, other_s)].teacher_id = cur_t
+                                assign_map[(other_d, other_l, other_s)].fixed = False
+                                break
+                    assign_map[(d_id, l_id, s)].teacher_id = fixed_t_id
+                    assign_map[(d_id, l_id, s)].fixed = True
+                    self.db.save_assignment(assign_map[(d_id, l_id, s)])
+
+        populated_count = 0
+
+        # Her haftayı baz haftaya göre doğrudan rotasyonla oluştur
+        for i, w in enumerate(weeks):
+            tgt_week_str = w.isoformat()
+            step = i - base_idx
+
+            if i == base_idx:
+                for a in assign_map.values():
+                    if (a.day_id, a.location_id, a.slot_index) not in closed_slots:
+                        self.db.save_assignment(a)
+                continue
+
+            if not overwrite and self.db.has_assigned_duties_for_week(tgt_week_str):
+                continue
+
+            self.db.clear_week_assignments(tgt_week_str, preserve_fixed=False)
+
+            for d in days:
+                slots_on_day = [
+                    (loc.id, slot)
+                    for loc in locations
+                    for slot in range(loc.capacity)
+                    if (d.id, loc.id, slot) in assign_map and (d.id, loc.id, slot) not in closed_slots
+                ]
+
+                if preserve_fixed:
+                    unfixed_slots = [
+                        (l_id, s) for l_id, s in slots_on_day
+                        if not assign_map[(d.id, l_id, s)].fixed
+                    ]
+                else:
+                    unfixed_slots = list(slots_on_day)
+
+                unfixed_teachers = [
+                    assign_map[(d.id, l_id, s)].teacher_id for l_id, s in unfixed_slots
+                ]
+                num_unfixed = len(unfixed_slots)
+
+                for (l_id, s) in slots_on_day:
+                    key = (d.id, l_id, s)
+                    base_a = assign_map[key]
+
+                    if preserve_fixed and base_a.fixed:
+                        assigned_t_id = base_a.teacher_id
+                        is_fixed = True
+                    else:
+                        if num_unfixed > 1:
+                            u_idx = unfixed_slots.index((l_id, s))
+                            src_u_idx = (u_idx - step) % num_unfixed
+                            assigned_t_id = unfixed_teachers[src_u_idx]
+                        else:
+                            assigned_t_id = base_a.teacher_id
+                        is_fixed = False
+
+                    new_a = Assignment(
+                        week_start=tgt_week_str,
+                        day_id=d.id,
+                        location_id=l_id,
+                        slot_index=s,
+                        teacher_id=assigned_t_id,
+                        fixed=is_fixed,
+                        notes=base_a.notes
+                    )
+                    self.db.save_assignment(new_a)
+
+            populated_count += 1
+
+        return True, populated_count, f"{month_name} {year} ayındaki {populated_count} hafta rotasyonlu olarak başarıyla oluşturuldu."
 
     def parse_duty_table_pdf(self, pdf_path: str, target_week: str) -> List[Assignment]:
         """

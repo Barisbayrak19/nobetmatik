@@ -53,16 +53,20 @@ class DailySummaryView(ctk.CTkFrame):
         db: Database,
         on_open_substitution: Optional[Callable] = None,
         on_open_whatsapp: Optional[Callable] = None,
+        on_navigate: Optional[Callable] = None,
         **kwargs
     ):
+        # CTkFrame kwargs safety
+        for k in ("on_navigate", "on_open_substitution", "on_open_whatsapp"):
+            kwargs.pop(k, None)
         super().__init__(
             parent,
             fg_color=COLOR_BG,
             corner_radius=0,
-            overwrite_preferred_drawing_method="circle_shapes",
             **kwargs
         )
         self.db = db
+        self.on_navigate = on_navigate
         self.undo_manager = None
         self.duty_service = DutyService(self.db)
         self.sub_service = SubstitutionService(self.db)
@@ -107,8 +111,7 @@ class DailySummaryView(ctk.CTkFrame):
             fg_color="#FFFFFF",
             corner_radius=theme.GRID_CELL_RADIUS,
             border_width=theme.GRID_BORDER_WIDTH,
-            border_color=theme.GRID_BORDER_COLOR,
-            overwrite_preferred_drawing_method="circle_shapes"
+            border_color=theme.GRID_BORDER_COLOR
         )
         self.left_col.pack(side="left", fill="both", expand=True, padx=(0, 8))
 
@@ -118,8 +121,7 @@ class DailySummaryView(ctk.CTkFrame):
             fg_color="#FFFFFF",
             corner_radius=theme.GRID_CELL_RADIUS,
             border_width=theme.GRID_BORDER_WIDTH,
-            border_color=theme.GRID_BORDER_COLOR,
-            overwrite_preferred_drawing_method="circle_shapes"
+            border_color=theme.GRID_BORDER_COLOR
         )
         self.right_col.pack(side="left", fill="both", expand=True, padx=(8, 0))
 
@@ -135,113 +137,42 @@ class DailySummaryView(ctk.CTkFrame):
             fg_color="#FFFFFF",
             corner_radius=theme.GRID_CELL_RADIUS,
             border_width=theme.GRID_BORDER_WIDTH,
-            border_color=theme.GRID_BORDER_COLOR,
-            overwrite_preferred_drawing_method="circle_shapes"
+            border_color=theme.GRID_BORDER_COLOR
         )
         self.header_card.pack(fill="x", pady=(0, 12))
 
-        top_row = ctk.CTkFrame(self.header_card, fg_color="transparent")
-        top_row.pack(fill="x", padx=16, pady=(12, 8))
+        # Tekil Modern Komuta ve Tarih Çubuğu (Apple HIG Toolbar)
+        nav_row = ctk.CTkFrame(self.header_card, fg_color="transparent")
+        nav_row.pack(fill="x", padx=12, pady=10)
 
-        # Sol: Sayfa Başlığı ve Açıklaması
-        title_box = ctk.CTkFrame(top_row, fg_color="transparent")
-        title_box.pack(side="left", fill="y")
-
-        self.lbl_title = ctk.CTkLabel(
-            title_box,
-            text="☀️ Günün Özeti ve Canlı Nöbet Panosu",
-            font=ctk.CTkFont(family=theme.FONT_FAMILY, size=theme.FONT_SIZE_PAGE_TITLE, weight="bold"),
-            text_color="#1D1D1F"
-        )
-        self.lbl_title.pack(anchor="w")
-
-        school = self.db.get_school_info()
-        school_str = f"🏫 {school.name}" if school.name else "Nöbet Yönetim Sistemi"
-        self.lbl_subtitle = ctk.CTkLabel(
-            title_box,
-            text=f"{school_str} • Günlük Nöbet Görevlileri, Boş Sınıflar ve İkame Takibi",
-            font=ctk.CTkFont(family=theme.FONT_FAMILY, size=theme.FONT_SIZE_SECONDARY),
-            text_color="#86868B"
-        )
-        self.lbl_subtitle.pack(anchor="w", pady=(2, 0))
-
-        # Sağ: Aksiyon Butonları (Yenile, Yazdır, WhatsApp)
-        btn_box = ctk.CTkFrame(top_row, fg_color="transparent")
-        btn_box.pack(side="right")
-
-        self.btn_refresh = ctk.CTkButton(
-            btn_box,
-            text="🔄 Yenile",
-            font=ctk.CTkFont(family=theme.FONT_FAMILY, size=theme.FONT_SIZE_UI, weight="bold"),
-            fg_color="#F5F5F7",
-            hover_color="#E5E5EA",
-            text_color="#1D1D1F",
-            height=34,
-            corner_radius=theme.GRID_CELL_RADIUS,
-            border_width=1,
-            border_color="#D1D1D6",
-            command=self.load_data
-        )
-        self.btn_refresh.pack(side="left", padx=4)
-
-        self.btn_print = ctk.CTkButton(
-            btn_box,
-            text="🖨️ Günün Raporu (PDF)",
-            font=ctk.CTkFont(family=theme.FONT_FAMILY, size=theme.FONT_SIZE_UI, weight="bold"),
-            fg_color="#F5F5F7",
-            hover_color="#E5E5EA",
-            text_color="#1D1D1F",
-            height=34,
-            corner_radius=theme.GRID_CELL_RADIUS,
-            border_width=1,
-            border_color="#D1D1D6",
-            command=self.export_daily_summary_pdf
-        )
-        self.btn_print.pack(side="left", padx=4)
-
-        self.btn_whatsapp = ctk.CTkButton(
-            btn_box,
-            text="💬 Nöbetçilere WhatsApp",
-            font=ctk.CTkFont(family=theme.FONT_FAMILY, size=theme.FONT_SIZE_UI, weight="bold"),
-            fg_color="#25D366",
-            hover_color="#1EBE5D",
-            text_color="#FFFFFF",
-            height=34,
-            corner_radius=theme.GRID_CELL_RADIUS,
-            border_width=0,
-            command=self._send_bulk_whatsapp
-        )
-        self.btn_whatsapp.pack(side="left", padx=4)
-
-        # Alt: Tarih Gezinme Çubuğu (Günün Seçimi)
-        nav_row = ctk.CTkFrame(self.header_card, fg_color="#F8FAFC", corner_radius=6, height=44)
-        nav_row.pack(fill="x", padx=16, pady=(0, 12))
-        nav_row.pack_propagate(False)
+        # Sol: Tarih Seçim ve Gezinti Grubu
+        left_box = ctk.CTkFrame(nav_row, fg_color="#F8FAFC", corner_radius=8, border_width=1, border_color="#E2E8F0")
+        left_box.pack(side="left", fill="y")
 
         self.btn_prev_day = ctk.CTkButton(
-            nav_row,
+            left_box,
             text="◀ Önceki Gün",
-            width=100,
-            height=30,
+            width=94,
+            height=32,
             font=ctk.CTkFont(family=theme.FONT_FAMILY, size=12, weight="bold"),
             fg_color="#FFFFFF",
             hover_color="#F1F5F9",
             text_color="#334155",
             border_width=1,
-            border_color="#E2E8F0",
+            border_color="#CBD5E1",
             corner_radius=6,
             command=self._prev_day
         )
-        self.btn_prev_day.pack(side="left", padx=8, pady=7)
+        self.btn_prev_day.pack(side="left", padx=4, pady=4)
 
         # Tarih Bilgisi ve Rozet
-        self.date_display_box = ctk.CTkFrame(nav_row, fg_color="transparent")
-        self.date_display_box.pack(side="left", expand=True)
+        self.date_display_box = ctk.CTkFrame(left_box, fg_color="transparent")
+        self.date_display_box.pack(side="left", padx=10)
 
         self.lbl_date_text = ctk.CTkLabel(
             self.date_display_box,
             text="",
-            font=ctk.CTkFont(family=theme.FONT_FAMILY, size=14, weight="bold"),
+            font=ctk.CTkFont(family=theme.FONT_FAMILY, size=13, weight="bold"),
             text_color="#0F172A"
         )
         self.lbl_date_text.pack(side="left", padx=(0, 8))
@@ -256,34 +187,82 @@ class DailySummaryView(ctk.CTkFrame):
         self.lbl_today_text.pack(padx=6, pady=1)
 
         self.btn_next_day = ctk.CTkButton(
-            nav_row,
+            left_box,
             text="Sonraki Gün ▶",
-            width=100,
-            height=30,
+            width=94,
+            height=32,
             font=ctk.CTkFont(family=theme.FONT_FAMILY, size=12, weight="bold"),
             fg_color="#FFFFFF",
             hover_color="#F1F5F9",
             text_color="#334155",
             border_width=1,
-            border_color="#E2E8F0",
+            border_color="#CBD5E1",
             corner_radius=6,
             command=self._next_day
         )
-        self.btn_next_day.pack(side="right", padx=8, pady=7)
+        self.btn_next_day.pack(side="left", padx=4, pady=4)
 
         self.btn_today_jump = ctk.CTkButton(
             nav_row,
-            text="Bugün'e Git",
-            width=85,
-            height=30,
+            text="Bugün",
+            width=68,
+            height=34,
             font=ctk.CTkFont(family=theme.FONT_FAMILY, size=12, weight="bold"),
-            fg_color="#007AFF",
-            hover_color="#0062D2",
+            fg_color="#2563EB",
+            hover_color="#1D4ED8",
             text_color="#FFFFFF",
             corner_radius=6,
             command=self._jump_today
         )
-        self.btn_today_jump.pack(side="right", padx=(0, 4), pady=7)
+        self.btn_today_jump.pack(side="left", padx=(8, 0))
+
+        # Sağ: Aksiyon Butonları (Yenile, Yazdır, WhatsApp)
+        btn_box = ctk.CTkFrame(nav_row, fg_color="transparent")
+        btn_box.pack(side="right")
+
+        self.btn_refresh = ctk.CTkButton(
+            btn_box,
+            text="🔄 Yenile",
+            font=ctk.CTkFont(family=theme.FONT_FAMILY, size=theme.FONT_SIZE_UI, weight="bold"),
+            fg_color="#F8FAFC",
+            hover_color="#E2E8F0",
+            text_color="#1E293B",
+            height=34,
+            corner_radius=theme.BTN_RADIUS,
+            border_width=1,
+            border_color="#CBD5E1",
+            command=self.load_data
+        )
+        self.btn_refresh.pack(side="left", padx=4)
+
+        self.btn_print = ctk.CTkButton(
+            btn_box,
+            text="🖨️ Günün Raporu (PDF)",
+            font=ctk.CTkFont(family=theme.FONT_FAMILY, size=theme.FONT_SIZE_UI, weight="bold"),
+            fg_color="#F8FAFC",
+            hover_color="#E2E8F0",
+            text_color="#1E293B",
+            height=34,
+            corner_radius=theme.BTN_RADIUS,
+            border_width=1,
+            border_color="#CBD5E1",
+            command=self.export_daily_summary_pdf
+        )
+        self.btn_print.pack(side="left", padx=4)
+
+        self.btn_whatsapp = ctk.CTkButton(
+            btn_box,
+            text="💬 Nöbetçilere WhatsApp",
+            font=ctk.CTkFont(family=theme.FONT_FAMILY, size=theme.FONT_SIZE_UI, weight="bold"),
+            fg_color="#25D366",
+            hover_color="#1EBE5D",
+            text_color="#FFFFFF",
+            height=34,
+            corner_radius=theme.BTN_RADIUS,
+            border_width=0,
+            command=self._send_bulk_whatsapp
+        )
+        self.btn_whatsapp.pack(side="left", padx=4)
 
     def _build_kpi_cards(self):
         kpi_row = ctk.CTkFrame(self.main_scroll, fg_color="transparent")
@@ -331,8 +310,7 @@ class DailySummaryView(ctk.CTkFrame):
             fg_color="#FFFFFF",
             corner_radius=theme.GRID_CELL_RADIUS,
             border_width=theme.GRID_BORDER_WIDTH,
-            border_color=theme.GRID_BORDER_COLOR,
-            overwrite_preferred_drawing_method="circle_shapes"
+            border_color=theme.GRID_BORDER_COLOR
         )
         card.grid(row=0, column=col, sticky="nsew", padx=4, pady=2)
 
@@ -349,7 +327,7 @@ class DailySummaryView(ctk.CTkFrame):
             top,
             text=title,
             font=ctk.CTkFont(family=theme.FONT_FAMILY, size=11, weight="bold"),
-            text_color="#86868B"
+            text_color="#475569"
         )
         lbl_t.pack(side="left", padx=6)
 
@@ -365,7 +343,7 @@ class DailySummaryView(ctk.CTkFrame):
             inner,
             text=sub_text,
             font=ctk.CTkFont(family=theme.FONT_FAMILY, size=11),
-            text_color="#86868B"
+            text_color="#475569"
         )
         lbl_sub.pack(anchor="w", pady=(1, 0))
 
@@ -420,7 +398,7 @@ class DailySummaryView(ctk.CTkFrame):
 
         self.tab_btn_empty = ctk.CTkButton(
             tab_bar,
-            text="⚠️ Boş Kalan Sınıflar",
+            text="⚠️ Boş Sınıflar",
             height=28,
             font=ctk.CTkFont(family=theme.FONT_FAMILY, size=11, weight="bold"),
             fg_color="#FFFFFF",
@@ -433,7 +411,7 @@ class DailySummaryView(ctk.CTkFrame):
 
         self.tab_btn_free = ctk.CTkButton(
             tab_bar,
-            text="🕒 Saatlik Müsait Öğretmenler",
+            text="🕒 Müsait Kadro",
             height=28,
             font=ctk.CTkFont(family=theme.FONT_FAMILY, size=11, weight="normal"),
             fg_color="transparent",
@@ -446,7 +424,7 @@ class DailySummaryView(ctk.CTkFrame):
 
         self.tab_btn_matrix = ctk.CTkButton(
             tab_bar,
-            text="📊 Sınıf Ders Dağılımı",
+            text="📊 Ders Dağılımı",
             height=28,
             font=ctk.CTkFont(family=theme.FONT_FAMILY, size=11, weight="normal"),
             fg_color="transparent",
@@ -529,7 +507,11 @@ class DailySummaryView(ctk.CTkFrame):
 
         # 1. Nöbet Verileri
         duty_list = self.sub_service.get_day_duty_teachers(week_start, day_name)
-        all_locations = self.db.get_locations()
+        all_locations = self.db.get_locations(active_only=True)
+        days = self.db.get_days()
+        target_day = next((d for d in days if d.name.lower() == day_name.lower()), None)
+        target_day_id = target_day.id if target_day else ""
+        closed_slots = self.db.get_closed_slots()
 
         # 2. Ders Saatleri
         self.period_times = self.db.get_period_times() if hasattr(self.db, "get_period_times") else PERIOD_TIMES
@@ -555,7 +537,10 @@ class DailySummaryView(ctk.CTkFrame):
             self.free_teachers_by_period[p] = free_t_list
 
         # KPI Güncellemeleri
-        total_loc_capacity = sum(loc.capacity for loc in all_locations)
+        total_loc_capacity = sum(
+            1 for loc in all_locations for s in range(loc.capacity)
+            if (target_day_id, loc.id, s) not in closed_slots
+        )
         active_duty_count = len([d for d in duty_list if d.get("teacher")])
         self.card_kpi_duties["val"].configure(text=f"{active_duty_count} / {total_loc_capacity} Bölge")
         if active_duty_count >= total_loc_capacity:
@@ -588,15 +573,23 @@ class DailySummaryView(ctk.CTkFrame):
         self.card_kpi_free["sub"].configure(text="Gerektiğinde ikameye hazır öğretmen")
 
         # Sol Paneli Render Et (Nöbetçiler)
-        self._render_duties_list(all_locations, duty_list, day_name)
+        self._render_duties_list(all_locations, duty_list, day_name, target_day_id, closed_slots)
 
         # Sağ Paneli Render Et
         self._render_right_tab()
 
-    def _render_duties_list(self, all_locations: List[Location], duty_list: List[Dict[str, Any]], day_name: str):
+    def _render_duties_list(
+        self,
+        all_locations: List[Location],
+        duty_list: List[Dict[str, Any]],
+        day_name: str,
+        target_day_id: str = "",
+        closed_slots: Optional[set] = None
+    ):
         for w in self.duties_scroll.winfo_children():
             w.destroy()
 
+        closed_slots = closed_slots or set()
         self.lbl_duty_count_badge.configure(text=f"{len(duty_list)} Nöbetçi Görevde")
 
         # Nöbet atamalarını lokasyon ve slot bazında eşle
@@ -609,8 +602,9 @@ class DailySummaryView(ctk.CTkFrame):
 
         for loc in all_locations:
             for slot in range(loc.capacity):
+                is_closed = bool(target_day_id and (target_day_id, loc.id, slot) in closed_slots)
                 d_info = duty_by_loc_slot.get((loc.id, slot))
-                teacher: Optional[Teacher] = d_info.get("teacher") if d_info else None
+                teacher: Optional[Teacher] = None if is_closed else (d_info.get("teacher") if d_info else None)
                 assign: Optional[Assignment] = d_info.get("assignment") if d_info else None
                 free_periods: List[int] = d_info.get("free_periods", []) if d_info else []
 
@@ -625,7 +619,10 @@ class DailySummaryView(ctk.CTkFrame):
                 # Kart
                 card_bg = "#FFFFFF"
                 border_c = "#E2E8F0"
-                if not teacher:
+                if is_closed:
+                    card_bg = "#F1F5F9"
+                    border_c = "#CBD5E1"
+                elif not teacher:
                     card_bg = "#FEF2F2"
                     border_c = "#FCA5A5"
                 elif assign and assign.fixed:
@@ -637,8 +634,7 @@ class DailySummaryView(ctk.CTkFrame):
                     fg_color=card_bg,
                     corner_radius=theme.GRID_CELL_RADIUS,
                     border_width=theme.GRID_BORDER_WIDTH,
-                    border_color=border_c,
-                    overwrite_preferred_drawing_method="circle_shapes"
+                    border_color=border_c
                 )
                 card.pack(fill="x", pady=4)
 
@@ -658,7 +654,18 @@ class DailySummaryView(ctk.CTkFrame):
                 lbl_loc.pack(side="left")
 
                 # Rozet
-                if not teacher:
+                if is_closed:
+                    b_frame = ctk.CTkFrame(top_line, fg_color="#E2E8F0", corner_radius=4)
+                    b_frame.pack(side="right")
+                    ctk.CTkLabel(b_frame, text="🚫 KAPALI", font=ctk.CTkFont(family=theme.FONT_FAMILY, size=10, weight="bold"), text_color="#64748B").pack(padx=6, pady=1)
+                    ctk.CTkLabel(
+                        card_inner,
+                        text="Bu gün ve nöbet yeri kapalıdır.",
+                        font=ctk.CTkFont(family=theme.FONT_FAMILY, size=11, weight="normal"),
+                        text_color="#64748B"
+                    ).pack(anchor="w", pady=(4, 0))
+                    continue
+                elif not teacher:
                     b_frame = ctk.CTkFrame(top_line, fg_color="#FEE2E2", corner_radius=4)
                     b_frame.pack(side="right")
                     ctk.CTkLabel(b_frame, text="🚨 NÖBETÇİ ATANMAMIŞ", font=ctk.CTkFont(family=theme.FONT_FAMILY, size=10, weight="bold"), text_color="#DC2626").pack(padx=6, pady=1)
@@ -680,7 +687,7 @@ class DailySummaryView(ctk.CTkFrame):
                         card_inner,
                         text=f"👤 {name_disp} ({branch_disp})",
                         font=ctk.CTkFont(family=theme.FONT_FAMILY, size=13, weight="bold"),
-                        text_color="#1D1D1F"
+                        text_color="#0F172A"
                     )
                     lbl_name.pack(anchor="w", pady=(4, 0))
 
@@ -831,7 +838,7 @@ class DailySummaryView(ctk.CTkFrame):
                 top,
                 text=f"📍 Sınıf: {sub.class_name} • {sub.subject_code or 'Ders'}",
                 font=ctk.CTkFont(family=theme.FONT_FAMILY, size=12, weight="bold"),
-                text_color="#1D1D1F"
+                text_color="#0F172A"
             )
             lbl_cls.pack(side="left", padx=8)
 
@@ -841,6 +848,8 @@ class DailySummaryView(ctk.CTkFrame):
                 b_st.pack(side="right")
                 duty_t = self.teachers_map.get(sub.duty_teacher_id)
                 duty_name = to_title_case(duty_t.name) if duty_t else "Nöbetçi"
+                if len(duty_name) > 16:
+                    duty_name = duty_name[:15] + "…"
                 ctk.CTkLabel(
                     b_st,
                     text=f"✓ İKAME: {duty_name}",

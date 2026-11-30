@@ -7,7 +7,7 @@ import datetime
 from typing import Callable, Optional
 from core.database import Database
 from logic.duty_service import DutyService
-from ui.theme import COLOR_PRIMARY, COLOR_SUCCESS, FONT_FAMILY
+from ui.theme import COLOR_PRIMARY, COLOR_SUCCESS, FONT_FAMILY, fit_window_to_screen
 
 def execute_shift(
     duty_service: DutyService,
@@ -88,8 +88,6 @@ class ShiftDialog(tk.Toplevel):
         self.advance_week_callback = advance_week_callback
 
         self.title("Nöbet Rotasyonu ve Hafta Aktarma Ayarları")
-        self.geometry("620x560")
-        self.minsize(580, 520)
         self.transient(parent)
         self.grab_set()
 
@@ -102,10 +100,38 @@ class ShiftDialog(tk.Toplevel):
         self.carry_var = tk.StringVar(value=saved_carry)
 
         self._build_ui()
+        fit_window_to_screen(self, 660, 580, min_w=520, min_h=420, parent=parent)
 
     def _build_ui(self):
-        main_frame = ttk.Frame(self, padding=16)
-        main_frame.pack(fill="both", expand=True)
+        # Alt Buton Barı (Her çözünürlükte altta sabit kalması için önce pack edilir)
+        btn_box = ttk.Frame(self, padding=(16, 8, 16, 12))
+        btn_box.pack(fill="x", side="bottom")
+
+        ttk.Button(btn_box, text="Vazgeç", command=self.destroy).pack(side="right", padx=(5, 0))
+
+        btn_apply = ttk.Button(
+            btn_box,
+            text="✔ Kaydet ve Şimdi Uygula",
+            style="Primary.TButton",
+            command=self._apply_shift
+        )
+        btn_apply.pack(side="right")
+
+        # Kaydırılabilir Gövde
+        canvas = tk.Canvas(self, highlightthickness=0)
+        sb = ttk.Scrollbar(self, orient="vertical", command=canvas.yview)
+        main_frame = ttk.Frame(canvas, padding=16)
+
+        main_frame.bind(
+            "<Configure>",
+            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+        )
+        canvas_win = canvas.create_window((0, 0), window=main_frame, anchor="nw")
+        canvas.bind("<Configure>", lambda e: canvas.itemconfig(canvas_win, width=e.width))
+        canvas.configure(yscrollcommand=sb.set)
+
+        sb.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
 
         ttk.Label(
             main_frame,
@@ -192,21 +218,7 @@ class ShiftDialog(tk.Toplevel):
             text="🔒 Sabit (Kilitli) nöbetlerin yerini koru (Kaydırmadan muaf tut)",
             variable=self.preserve_fixed_var
         )
-        chk_fixed.pack(anchor="w", pady=(0, 12))
-
-        # Butonlar
-        btn_box = ttk.Frame(main_frame)
-        btn_box.pack(fill="x", side="bottom")
-
-        ttk.Button(btn_box, text="Vazgeç", command=self.destroy).pack(side="right", padx=(5, 0))
-
-        btn_apply = ttk.Button(
-            btn_box,
-            text="✔ Kaydet ve Şimdi Uygula",
-            style="Primary.TButton",
-            command=self._apply_shift
-        )
-        btn_apply.pack(side="right")
+        chk_fixed.pack(anchor="w", pady=(0, 8))
 
     def _apply_shift(self):
         mode = self.mode_var.get()

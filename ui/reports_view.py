@@ -14,11 +14,13 @@ import customtkinter as ctk
 
 from core.database import Database
 from logic.export_service import ExportService
+from logic.duty_service import DutyService
 from logic.substitution_service import get_monthly_ek_ders_summary
 from core.config import EXPORTS_DIR
 from core.logger import logger
 from ui.timetable_export_dialog import TimetableExportDialog
 from ui.ek_ders_dialog import EkDersMonthlySummaryDialog
+from ui.monthly_schedule_dialog import MonthlyScheduleDialog
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_PRIMARY_HOVER,
     COLOR_SUCCESS, COLOR_BORDER, COLOR_BORDER_STRONG,
@@ -360,6 +362,7 @@ class ReportsView(ctk.CTkFrame):
         self.open_print_preview_callback = open_print_preview_callback
         self.open_attendance_callback = open_attendance_callback
         self.export_service = ExportService(self.db)
+        self.duty_service = DutyService(self.db)
 
         self.current_tab = "duty"
         self.tab_buttons: Dict[str, ctk.CTkButton] = {}
@@ -383,7 +386,7 @@ class ReportsView(ctk.CTkFrame):
 
         # Başlık ve Alt Başlık
         title_box = ctk.CTkFrame(header_inner, fg_color="transparent")
-        title_box.pack(side="left", fill="y")
+        title_box.pack(fill="x", pady=(0, 8))
 
         lbl_title = ctk.CTkLabel(
             title_box,
@@ -397,20 +400,21 @@ class ReportsView(ctk.CTkFrame):
             title_box,
             text="Resmi belgeler, çizelgeler ve okul çıktılarını tek yerden yönetin.",
             font=ctk.CTkFont(family=FONT_FAMILY, size=13),
-            text_color="#475569"
+            text_color="#475569",
+            wraplength=760,
+            justify="left"
         )
         lbl_sub.pack(anchor="w", pady=(2, 0))
 
-        # Modern Segmented Navigation
+        # Modern Segmented Navigation (Alt satırda tam sığan kompakt sekmeler)
         nav_container = ctk.CTkFrame(
             header_inner,
             fg_color="#F1F5F9",
             corner_radius=10,
             border_width=1,
-            border_color="#E2E8F0",
-            height=42
+            border_color="#E2E8F0"
         )
-        nav_container.pack(side="right", padx=(10, 0))
+        nav_container.pack(anchor="w")
 
         tabs_meta = [
             ("duty", "📅 Nöbet Çizelgeleri"),
@@ -424,15 +428,16 @@ class ReportsView(ctk.CTkFrame):
             btn = ctk.CTkButton(
                 nav_container,
                 text=label,
-                font=ctk.CTkFont(family=FONT_FAMILY, size=13, weight="bold"),
+                width=10,
+                font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
                 fg_color=COLOR_PRIMARY if key == "duty" else "transparent",
                 hover_color=COLOR_PRIMARY_HOVER if key == "duty" else "#E2E8F0",
                 text_color="#FFFFFF" if key == "duty" else "#334155",
-                height=34,
+                height=32,
                 corner_radius=8,
                 command=lambda k=key: self.switch_tab(k)
             )
-            btn.pack(side="left", padx=4, pady=4)
+            btn.pack(side="left", padx=3, pady=3)
             self.tab_buttons[key] = btn
 
         # 2. İÇERİK KONTEYNERİ (Scrollable Frame ile tüm ekran çözünürlüklerine uyumlu)
@@ -463,7 +468,7 @@ class ReportsView(ctk.CTkFrame):
                 fg_color=COLOR_PRIMARY if is_active else "transparent",
                 hover_color=COLOR_PRIMARY_HOVER if is_active else "#E2E8F0",
                 text_color="#FFFFFF" if is_active else "#334155",
-                font=ctk.CTkFont(family=FONT_FAMILY, size=13, weight="bold")
+                font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold")
             )
 
         for key, frame in self.tab_frames.items():
@@ -512,7 +517,9 @@ class ReportsView(ctk.CTkFrame):
             left_b,
             text="Aktif haftaya ait resmi nöbet çizelgelerini görüntüleyin ve MEB standartlarında dışa aktarın.",
             font=ctk.CTkFont(family=FONT_FAMILY, size=13),
-            text_color="#475569"
+            text_color="#475569",
+            wraplength=460,
+            justify="left"
         )
         lbl_s.pack(anchor="w", pady=(2, 0))
 
@@ -633,9 +640,42 @@ class ReportsView(ctk.CTkFrame):
             f_inner,
             text="Resmi imza bloğu ve kurum başlığıyla birlikte standart belgeler üretin:",
             font=ctk.CTkFont(family=FONT_FAMILY, size=13),
-            text_color="#475569"
+            text_color="#475569",
+            wraplength=380,
+            justify="left"
         )
-        lbl_cf_desc.pack(anchor="w", pady=(6, 14))
+        lbl_cf_desc.pack(anchor="w", pady=(6, 10))
+
+        # Onay Tarihi (Müdür İmza Üstü)
+        date_box = ctk.CTkFrame(f_inner, fg_color="#F8FAFC", corner_radius=8, border_width=1, border_color="#E2E8F0")
+        date_box.pack(fill="x", pady=(0, 10))
+        date_row = ctk.CTkFrame(date_box, fg_color="transparent")
+        date_row.pack(fill="x", padx=10, pady=8)
+
+        lbl_date = ctk.CTkLabel(
+            date_row,
+            text="📅 Onay Tarihi (Müdür İmza Üstü):",
+            font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
+            text_color="#1E293B"
+        )
+        lbl_date.pack(side="left")
+
+        try:
+            start_monday_str = datetime.date.fromisoformat(week_str).strftime("%d.%m.%Y")
+        except Exception:
+            start_monday_str = datetime.date.today().strftime("%d.%m.%Y")
+
+        self.entry_duty_approval_date = ctk.CTkEntry(
+            date_row,
+            width=110,
+            height=30,
+            font=ctk.CTkFont(family=FONT_FAMILY, size=12),
+            border_color="#CBD5E1",
+            fg_color="#FFFFFF",
+            text_color="#0F172A"
+        )
+        self.entry_duty_approval_date.insert(0, start_monday_str)
+        self.entry_duty_approval_date.pack(side="right")
 
         # Format Butonları
         export_buttons = [
@@ -662,6 +702,21 @@ class ReportsView(ctk.CTkFrame):
             )
             b.pack(fill="x", pady=4)
 
+        btn_monthly_rot = ctk.CTkButton(
+            f_inner,
+            text="📅 Aylık Rotasyonlu Nöbet Çizelgesi & Kitapçık",
+            font=ctk.CTkFont(family=FONT_FAMILY, size=13, weight="bold"),
+            fg_color="#6366F1",
+            hover_color="#4F46E5",
+            text_color="#FFFFFF",
+            border_width=0,
+            height=38,
+            corner_radius=8,
+            anchor="w",
+            command=self._open_monthly_schedule_dialog
+        )
+        btn_monthly_rot.pack(fill="x", pady=(10, 4))
+
         btn_duty_log = ctk.CTkButton(
             f_inner,
             text="📖 Resmi Günlük Nöbet Defteri / Rapor Sayfası (.pdf)",
@@ -675,7 +730,7 @@ class ReportsView(ctk.CTkFrame):
             anchor="w",
             command=self._open_duty_log_dialog
         )
-        btn_duty_log.pack(fill="x", pady=(10, 4))
+        btn_duty_log.pack(fill="x", pady=4)
 
         btn_kbs = ctk.CTkButton(
             f_inner,
@@ -734,7 +789,9 @@ class ReportsView(ctk.CTkFrame):
             left_b,
             text="e-Okul veya Excel'den aktarılan ders programlarına ait el programları, sınıf tabloları ve analizler.",
             font=ctk.CTkFont(family=FONT_FAMILY, size=13),
-            text_color="#475569"
+            text_color="#475569",
+            wraplength=460,
+            justify="left"
         )
         lbl_s.pack(anchor="w", pady=(2, 0))
 
@@ -842,7 +899,9 @@ class ReportsView(ctk.CTkFrame):
             c_inner,
             text=desc,
             font=ctk.CTkFont(family=FONT_FAMILY, size=13),
-            text_color="#475569"
+            text_color="#475569",
+            wraplength=360,
+            justify="left"
         )
         lbl_desc.pack(anchor="w", pady=(4, 14))
 
@@ -1629,7 +1688,13 @@ class ReportsView(ctk.CTkFrame):
         cur_week = self.get_current_week() if self.get_current_week else ""
         teachers = sorted(self.db.get_teachers(active_only=True), key=lambda x: x.name)
         locations = sorted(self.db.get_locations(), key=lambda l: l.order_num)
-        assignments = self.db.get_assignments_for_week(cur_week) if cur_week else []
+        days = self.db.get_days()
+        closed_slots = self.db.get_closed_slots()
+        raw_assignments = self.db.get_assignments_for_week(cur_week) if cur_week else []
+        assignments = [
+            a for a in raw_assignments
+            if (a.day_id, a.location_id, a.slot_index) not in closed_slots
+        ]
 
         # İstatistik Hesaplama
         duty_counts = {t.id: 0 for t in teachers}
@@ -1641,7 +1706,7 @@ class ReportsView(ctk.CTkFrame):
             if a.teacher_id in duty_counts:
                 duty_counts[a.teacher_id] += 1
                 duty_locations[a.teacher_id].append(loc_map.get(a.location_id, "Nöbet"))
-            if a.location_id in loc_counts:
+            if a.teacher_id and a.location_id in loc_counts:
                 loc_counts[a.location_id] += 1
 
         total_teachers = len(teachers)
@@ -1753,8 +1818,11 @@ class ReportsView(ctk.CTkFrame):
 
         for loc in locations:
             filled = loc_counts.get(loc.id, 0)
-            needed = loc.capacity * 5  # Haftalık 5 gün
-            pct = int((filled / max(1, needed)) * 100)
+            needed = sum(
+                1 for d in days for s in range(loc.capacity)
+                if (d.id, loc.id, s) not in closed_slots
+            )
+            pct = int((filled / needed) * 100) if needed > 0 else 100
 
             row_l = ctk.CTkFrame(scroll_l, fg_color="#F8FAFC", corner_radius=8, height=44)
             row_l.pack(fill="x", pady=3)
@@ -2067,12 +2135,23 @@ class ReportsView(ctk.CTkFrame):
     # =========================================================================
     # MEVCUT İŞLEVLER VE DIŞA AKTARMA METOTLARI (Aynen Korundu)
     # =========================================================================
+    def _get_duty_approval_date(self) -> Optional[str]:
+        if hasattr(self, "entry_duty_approval_date"):
+            val = self.entry_duty_approval_date.get().strip()
+            return val if val else None
+        return None
+
     def _open_print_preview(self):
         if self.open_print_preview_callback:
-            self.open_print_preview_callback()
+            app_date = self._get_duty_approval_date()
+            try:
+                self.open_print_preview_callback(approval_date=app_date)
+            except TypeError:
+                self.open_print_preview_callback()
 
     def _export_duty_pdf(self):
         week = self.get_current_week()
+        app_date = self._get_duty_approval_date()
         path = filedialog.asksaveasfilename(
             title="Nöbet Çizelgesi PDF Kaydet",
             initialdir=str(EXPORTS_DIR),
@@ -2083,7 +2162,7 @@ class ReportsView(ctk.CTkFrame):
         )
         if path:
             def do_work():
-                self.export_service.export_pdf(week, Path(path))
+                self.export_service.export_pdf(week, Path(path), approval_date=app_date)
                 self.db.set_setting("last_report_duty_export", datetime.datetime.now().isoformat())
                 if hasattr(self, "lbl_duty_last_info"):
                     self.lbl_duty_last_info.configure(text=self._get_duty_last_exported_info())
@@ -2102,6 +2181,7 @@ class ReportsView(ctk.CTkFrame):
 
     def _export_duty_excel(self):
         week = self.get_current_week()
+        app_date = self._get_duty_approval_date()
         path = filedialog.asksaveasfilename(
             title="Nöbet Çizelgesi Excel Kaydet",
             initialdir=str(EXPORTS_DIR),
@@ -2112,7 +2192,7 @@ class ReportsView(ctk.CTkFrame):
         )
         if path:
             def do_work():
-                self.export_service.export_excel(week, Path(path))
+                self.export_service.export_excel(week, Path(path), approval_date=app_date)
                 self.db.set_setting("last_report_duty_export", datetime.datetime.now().isoformat())
                 if hasattr(self, "lbl_duty_last_info"):
                     self.lbl_duty_last_info.configure(text=self._get_duty_last_exported_info())
@@ -2131,6 +2211,7 @@ class ReportsView(ctk.CTkFrame):
 
     def _export_duty_word(self):
         week = self.get_current_week()
+        app_date = self._get_duty_approval_date()
         path = filedialog.asksaveasfilename(
             title="Nöbet Çizelgesi Word Belgesi Kaydet",
             initialdir=str(EXPORTS_DIR),
@@ -2141,7 +2222,7 @@ class ReportsView(ctk.CTkFrame):
         )
         if path:
             def do_work():
-                self.export_service.export_word(week, Path(path))
+                self.export_service.export_word(week, Path(path), approval_date=app_date)
                 self.db.set_setting("last_report_duty_export", datetime.datetime.now().isoformat())
                 if hasattr(self, "lbl_duty_last_info"):
                     self.lbl_duty_last_info.configure(text=self._get_duty_last_exported_info())
@@ -2160,6 +2241,7 @@ class ReportsView(ctk.CTkFrame):
 
     def _export_duty_html(self):
         week = self.get_current_week()
+        app_date = self._get_duty_approval_date()
         path = filedialog.asksaveasfilename(
             title="Yazdırılabilir HTML Sayfası Kaydet",
             initialdir=str(EXPORTS_DIR),
@@ -2170,7 +2252,7 @@ class ReportsView(ctk.CTkFrame):
         )
         if path:
             def do_work():
-                self.export_service.export_html(week, Path(path))
+                self.export_service.export_html(week, Path(path), approval_date=app_date)
                 self.db.set_setting("last_report_duty_export", datetime.datetime.now().isoformat())
                 if hasattr(self, "lbl_duty_last_info"):
                     self.lbl_duty_last_info.configure(text=self._get_duty_last_exported_info())
@@ -2189,6 +2271,7 @@ class ReportsView(ctk.CTkFrame):
 
     def _export_duty_csv(self):
         week = self.get_current_week()
+        app_date = self._get_duty_approval_date()
         path = filedialog.asksaveasfilename(
             title="Nöbet CSV Listesi Kaydet",
             initialdir=str(EXPORTS_DIR),
@@ -2199,7 +2282,7 @@ class ReportsView(ctk.CTkFrame):
         )
         if path:
             def do_work():
-                self.export_service.export_csv(week, Path(path))
+                self.export_service.export_csv(week, Path(path), approval_date=app_date)
                 self.db.set_setting("last_report_duty_export", datetime.datetime.now().isoformat())
                 if hasattr(self, "lbl_duty_last_info"):
                     self.lbl_duty_last_info.configure(text=self._get_duty_last_exported_info())
@@ -2353,3 +2436,14 @@ class ReportsView(ctk.CTkFrame):
             DutyLogDialog(self, self.db)
         except Exception as e:
             logger.error(f"DutyLogDialog hatası: {e}", exc_info=True)
+
+    def _open_monthly_schedule_dialog(self):
+        try:
+            MonthlyScheduleDialog(
+                parent=self,
+                db=self.db,
+                duty_service=getattr(self, "duty_service", DutyService(self.db)),
+                current_week_str=self.get_current_week()
+            )
+        except Exception as e:
+            logger.error(f"MonthlyScheduleDialog hatası: {e}", exc_info=True)

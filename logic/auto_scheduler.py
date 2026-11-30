@@ -150,14 +150,23 @@ class AutoScheduler:
         all_teachers = self.db.get_teachers(active_only=True)
         school_info = self.db.get_school_info()
         weights = self._load_weights()
+        closed_slots = self.db.get_closed_slots()
 
         day_map = {d.id: d for d in days}
         loc_map = {loc.id: loc for loc in locations}
         teacher_map = {t.id: t for t in all_teachers}
         day_order = {d.id: d.order_num for d in days}
 
-        # Toplam gerekli nöbet slotu sayısı
-        total_slots_needed = sum(loc.capacity for loc in locations) * len(days)
+        # Toplam gerekli nöbet slotu sayısı (kapalı slotlar hariç)
+        total_slots_needed = 0
+        closed_count = 0
+        for d in days:
+            for loc in locations:
+                for slot in range(loc.capacity):
+                    if (d.id, loc.id, slot) in closed_slots:
+                        closed_count += 1
+                    else:
+                        total_slots_needed += 1
 
         # 1. KESİN UYGUNLUK VE MUAFİYET KONTROLÜ
         excluded_teachers: Dict[str, str] = {}
@@ -204,6 +213,8 @@ class AutoScheduler:
         current_assignments = self.db.get_assignments_for_week(week_start)
         plan: Dict[Tuple[str, str, int], Assignment] = {}
         for a in current_assignments:
+            if (a.day_id, a.location_id, a.slot_index) in closed_slots:
+                continue
             plan[(a.day_id, a.location_id, a.slot_index)] = Assignment(
                 id=a.id,
                 week_start=a.week_start,
@@ -215,11 +226,13 @@ class AutoScheduler:
                 notes=a.notes
             )
 
-        # Eksik slotları oluştur
+        # Eksik slotları oluştur (kapalı slotlar hariç)
         for d in days:
             for loc in locations:
                 for slot in range(loc.capacity):
                     key = (d.id, loc.id, slot)
+                    if key in closed_slots:
+                        continue
                     if key not in plan:
                         plan[key] = Assignment(
                             week_start=week_start,
@@ -470,9 +483,15 @@ class AutoScheduler:
             # Günler farklıysa çakışma kontrolleri
             if d1_id != d2_id:
                 # t1, d2'de başka bir yerde nöbetçi mi? (k2 hariç)
-                t1_d2_conflict = any(plan[(d2_id, l, s)].teacher_id == t1_id for l in loc_map for s in range(loc_map[l].capacity) if (d2_id, l, s) != k2)
+                t1_d2_conflict = any(
+                    (d2_id, l, s) in plan and plan[(d2_id, l, s)].teacher_id == t1_id
+                    for l in loc_map for s in range(loc_map[l].capacity) if (d2_id, l, s) != k2
+                )
                 # t2, d1'de başka bir yerde nöbetçi mi? (k1 hariç)
-                t2_d1_conflict = any(plan[(d1_id, l, s)].teacher_id == t2_id for l in loc_map for s in range(loc_map[l].capacity) if (d1_id, l, s) != k1)
+                t2_d1_conflict = any(
+                    (d1_id, l, s) in plan and plan[(d1_id, l, s)].teacher_id == t2_id
+                    for l in loc_map for s in range(loc_map[l].capacity) if (d1_id, l, s) != k1
+                )
 
                 if t1_d2_conflict or t2_d1_conflict:
                     continue
@@ -594,6 +613,8 @@ class AutoScheduler:
 
             co_assigned_in_day = set()
             for loc in sorted_locs_for_co_duty:
+                if (day_id, loc.id, 0) in closed_slots or (day_id, loc.id, 1) in closed_slots:
+                    continue
                 primary_assign = plan.get((day_id, loc.id, 0))
                 if not primary_assign or not primary_assign.teacher_id:
                     continue
@@ -771,6 +792,7 @@ class AutoScheduler:
             "eligible_teachers": len(candidate_pool),
             "excluded_count": len(excluded_teachers),
             "total_slots": len(plan),
+            "closed_slots": closed_count,
             "filled_slots": filled_count,
             "unfilled_slots": len(unfilled_slots),
             "fixed_preserved": fixed_count,
@@ -807,9 +829,12 @@ class AutoScheduler:
         Önizlenen dağıtımı veritabanına kaydeder.
         Eşli nöbet atamaları varsa ilgili nöbet yerlerinin kapasitesini otomatik olarak senkronize eder.
         """
+        closed_slots = self.db.get_closed_slots()
         locs = {l.id: l for l in self.db.get_locations()}
         max_slot_needed = {}
         for a in assignments:
+            if (a.day_id, a.location_id, a.slot_index) in closed_slots:
+                continue
             if a.teacher_id:
                 max_slot_needed[a.location_id] = max(max_slot_needed.get(a.location_id, 0), a.slot_index + 1)
 
@@ -820,5 +845,16 @@ class AutoScheduler:
                 self.db.save_location(loc)
 
         for a in assignments:
+            if (a.day_id, a.location_id, a.slot_index) in closed_slots:
+                continue
             self.db.save_assignment(a)
+
+        if assignments and closed_slots:
+            week_start = assignments[0].week_start
+            for existing in self.db.get_assignments_for_week(week_start):
+                if (existing.day_id, existing.location_id, existing.slot_index) in closed_slots and (existing.teacher_id or existing.fixed):
+                    existing.teacher_id = None
+                    existing.fixed = False
+                    self.db.save_assignment(existing)
+
         logger.info(f"{len(assignments)} atama veritabanına uygulandı.")

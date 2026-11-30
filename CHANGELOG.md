@@ -4,7 +4,30 @@ Bu dosya, NöbetMatik projesinde yapılan tüm yenilikleri, geliştirmeleri ve h
 
 ---
 
-## 🚀 [Gelecek Büyük Güncelleme - v2.2.0] - Hazırlık Aşamasında
+## 🚀 [v2.3.0] - 2026-11-30
+
+### ✨ Yeni Özellikler & İyileştirmeler
+- **🚫 Gün ve Nöbet Yeri Kapatma (Gün Bazlı Kapasite Yönetimi):**
+  - **Kalıcı Gün + Yer Kapatma:** Belirli gün ve nöbet yeri slotları (ör. her Cuma `BAHÇE 2` veya çoklu kapasiteli `BAHÇE` yerinde Cuma kapasitesini `1` kişiye düşürme) kalıcı olarak kapatılabilir.
+  - **Haftalık Çizelgeden Hızlı Kontrol:** Çizelgede herhangi bir hücreye sağ tıklayarak **"Bu Gün ve Nöbet Yerini Kapat / Aç"** işlemi yapılabilir (Ctrl + Z / Ctrl + Y geri alma destekli). Kapalı hücreler `🚫 Kapalı` görünümüyle ayrıştırılır ve sürükle-bırak/atamaya karşı korunur.
+  - **Nöbet Yerleri Yönetimi Gün Bazlı Kapasite:** Nöbet yeri düzenleme panelinde her gün için ayrı kapasite (`0 (Kapalı)`, `1 Kişi` ...) seçilebilir ve tabloda `Günlük Durum` özet sütunu gösterilir.
+  - **Tam Sistem Entegrasyonu:** Otomatik dağıtım (`AutoScheduler`), eşli destek nöbeti, gün/yer kaydırma, hafta kopyalama, aylık rotasyon, üst KPI sayaçları, Günlük Özet, Raporlar ve Excel/Word/PDF/HTML/CSV çıktıları kapalı slotları dikkate alır.
+
+- **🗓️ Aylık Nöbet Çizelgesi ve Yer Rotasyonlu Dağıtım (`ui/monthly_schedule_dialog.py`):**
+  - Tek tıkla tüm ayın haftalarını sabit nöbetçileri koruyarak yer rotasyonuyla otomatik doldurma.
+  - Aylık kitapçık PDF, tek sayfa kompakt toplu PDF ve aylık çoklu sayfalı Excel çıktıları.
+
+- **👤 Çoklu Müdür Yardımcısı Profilleri & Otomatik Güncelleyici:**
+  - Bilgisayara özel aktif müdür yardımcısı profili desteği ve tam otomatik kurulum/yeniden başlatma iyileştirmeleri.
+
+- **🖥️ Ekran ve Pencere Sığma İyileştirmeleri:**
+  - Tüm pencere ve diyaloglarda ekran çözünürlüğüne ve Windows DPI ölçeklemesine göre otomatik sığdırma ve güvenli konumlandırma (`fit_window_to_screen`).
+  - **Aylık Rotasyonlu Nöbet Çizelgesi:** Kaydırılabilir gövde ve her çözünürlükte erişilebilir sabit alt kapatma çubuğu.
+  - **Raporlar, Dağıtım, İçe Aktarım, Öğretmenler ve Nöbet Yerleri:** Yatay/dikey taşma, kesilen başlık ve sekme taşmalarının giderilmesi; Nöbet Yerleri düzenleme paneline kaydırılabilir alan ve sabit Kaydet/İptal çubuğu eklenmesi.
+
+---
+
+## 📌 [v2.2.0] - 2026-10-22
 
 ### ✨ Yeni Özellikler & İyileştirmeler
 - **🎨 Apple Human Interface Guidelines & macOS Sonoma / Sequoia Tasarım Yenilemesi:**

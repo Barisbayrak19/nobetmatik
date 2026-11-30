@@ -18,7 +18,7 @@ from core.config import EXPORTS_DIR
 from core.logger import logger
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_PRIMARY_HOVER, COLOR_SUCCESS,
-    COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY, create_modern_button
+    COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY, create_modern_button, fit_window_to_screen
 )
 
 
@@ -30,11 +30,10 @@ class DutyLogDialog(ctk.CTkToplevel):
         self.school = self.db.get_school_info()
 
         self.title("📖 Resmi Günlük Nöbet Defteri ve Kontrol Raporu")
-        self.geometry("780x680")
-        self.minsize(720, 600)
         self.configure(fg_color=COLOR_BG)
         self.transient(parent.winfo_toplevel())
         self.grab_set()
+        fit_window_to_screen(self, 780, 640, min_w=640, min_h=480, parent=parent)
 
         today = datetime.date.today()
         self.selected_date = datetime.date.fromisoformat(initial_date) if initial_date else today
@@ -310,8 +309,13 @@ class DutyLogDialog(ctk.CTkToplevel):
         locations = {loc.id: loc for loc in self.db.get_locations(active_only=True)}
         teachers = {t.id: t for t in self.db.get_teachers()}
 
+        closed_slots = self.db.get_closed_slots()
         all_assigns = self.db.get_assignments_for_week(week_start)
-        cur_assigns = [a for a in all_assigns if a.day_id == cur_day_id and a.teacher_id]
+        cur_assigns = [
+            a for a in all_assigns
+            if a.day_id == cur_day_id and a.teacher_id
+            and (a.day_id, a.location_id, a.slot_index) not in closed_slots
+        ]
         cur_assigns.sort(key=lambda a: (getattr(locations.get(a.location_id), 'order_num', 99) if a.location_id in locations else 99, a.slot_index))
 
         att_records = self.db.get_attendance_records(date_str=iso_date)

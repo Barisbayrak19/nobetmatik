@@ -5,7 +5,7 @@ import sqlite3
 import json
 from pathlib import Path
 from contextlib import contextmanager
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Set, Tuple
 from core.config import DB_PATH
 from core.models import (
     SchoolInfo, Teacher, Location, Day, Assignment,
@@ -242,6 +242,18 @@ class Database:
             except Exception:
                 pass
 
+            cursor.execute("""
+            CREATE TABLE IF NOT EXISTS closed_slots (
+                day_id TEXT NOT NULL,
+                location_id TEXT NOT NULL,
+                slot_index INTEGER NOT NULL DEFAULT 0,
+                reason TEXT DEFAULT '',
+                PRIMARY KEY (day_id, location_id, slot_index),
+                FOREIGN KEY(day_id) REFERENCES days(id) ON DELETE CASCADE,
+                FOREIGN KEY(location_id) REFERENCES locations(id) ON DELETE CASCADE
+            );
+            """)
+
             conn.commit()
 
     # --- School Info ---
@@ -341,12 +353,86 @@ class Database:
                 is_active=excluded.is_active,
                 shift_group=excluded.shift_group;
             """, (loc.id, loc.name, loc.order_num, loc.capacity, 1 if loc.is_active else 0, loc.shift_group))
+            conn.execute(
+                "DELETE FROM closed_slots WHERE location_id = ? AND slot_index >= ?",
+                (loc.id, max(1, int(loc.capacity)))
+            )
             conn.commit()
 
     def delete_location(self, loc_id: str):
         with self.connection() as conn:
             conn.execute("DELETE FROM locations WHERE id = ?", (loc_id,))
             conn.commit()
+
+    # --- Closed Slots (Gün + Nöbet Yeri Kapama) ---
+    def get_closed_slots(self) -> Set[Tuple[str, str, int]]:
+        with self.connection() as conn:
+            rows = conn.execute("SELECT day_id, location_id, slot_index FROM closed_slots").fetchall()
+            return {(r["day_id"], r["location_id"], int(r["slot_index"])) for r in rows}
+
+    def get_closed_slot_reasons(self) -> Dict[Tuple[str, str, int], str]:
+        with self.connection() as conn:
+            rows = conn.execute("SELECT day_id, location_id, slot_index, reason FROM closed_slots").fetchall()
+            return {(r["day_id"], r["location_id"], int(r["slot_index"])): (r["reason"] or "") for r in rows}
+
+    def is_slot_closed(self, day_id: str, location_id: str, slot_index: int = 0) -> bool:
+        with self.connection() as conn:
+            r = conn.execute(
+                "SELECT 1 FROM closed_slots WHERE day_id = ? AND location_id = ? AND slot_index = ?",
+                (day_id, location_id, int(slot_index))
+            ).fetchone()
+            return r is not None
+
+    def set_slot_closed(self, day_id: str, location_id: str, slot_index: int, closed: bool, reason: str = "") -> None:
+        with self.connection() as conn:
+            if closed:
+                conn.execute("""
+                INSERT INTO closed_slots (day_id, location_id, slot_index, reason)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(day_id, location_id, slot_index) DO UPDATE SET
+                    reason = excluded.reason;
+                """, (day_id, location_id, int(slot_index), reason or ""))
+            else:
+                conn.execute(
+                    "DELETE FROM closed_slots WHERE day_id = ? AND location_id = ? AND slot_index = ?",
+                    (day_id, location_id, int(slot_index))
+                )
+            conn.commit()
+
+    def set_location_day_active_capacity(
+        self,
+        location_id: str,
+        day_id: str,
+        active_count: int,
+        max_capacity: int,
+        reason: str = ""
+    ) -> None:
+        max_cap = max(1, int(max_capacity))
+        active = max(0, min(int(active_count), max_cap))
+        with self.connection() as conn:
+            for s in range(max_cap):
+                if s < active:
+                    conn.execute(
+                        "DELETE FROM closed_slots WHERE day_id = ? AND location_id = ? AND slot_index = ?",
+                        (day_id, location_id, s)
+                    )
+                else:
+                    conn.execute("""
+                    INSERT INTO closed_slots (day_id, location_id, slot_index, reason)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(day_id, location_id, slot_index) DO UPDATE SET
+                        reason = excluded.reason;
+                    """, (day_id, location_id, s, reason or ""))
+            conn.execute(
+                "DELETE FROM closed_slots WHERE day_id = ? AND location_id = ? AND slot_index >= ?",
+                (day_id, location_id, max_cap)
+            )
+            conn.commit()
+
+    def get_location_day_active_capacity(self, location_id: str, day_id: str, max_capacity: int) -> int:
+        max_cap = max(1, int(max_capacity))
+        closed = self.get_closed_slots()
+        return sum(1 for s in range(max_cap) if (day_id, location_id, s) not in closed)
 
     # --- Teachers ---
     def get_teachers(self, active_only: bool = False) -> List[Teacher]:

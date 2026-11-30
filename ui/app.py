@@ -25,7 +25,7 @@ from ui.theme import (
     COLOR_BADGE_FREE, COLOR_BADGE_FREE_TXT, COLOR_BADGE_FIXED, COLOR_BADGE_FIXED_TXT,
     COLOR_BADGE_EMPTY, COLOR_BADGE_EMPTY_TXT, COLOR_CELL_SELECTED, COLOR_CELL_SELECTED_BORDER,
     COLOR_TRAFFIC_RED, COLOR_TRAFFIC_YELLOW, COLOR_TRAFFIC_GREEN, COLOR_CARD, CARD_RADIUS, BTN_RADIUS,
-    FONT_FAMILY
+    FONT_FAMILY, fit_window_to_screen
 )
 from ui.schedule_grid import TURKISH_MONTHS
 from logic.substitution_service import PERIOD_TIMES
@@ -39,6 +39,7 @@ from ui.backup_dialog import BackupView, BackupDialog
 from ui.settings_dialog import SettingsView, SettingsDialog
 from ui.reports_view import ReportsView
 from ui.shift_dialog import ShiftDialog
+from ui.monthly_schedule_dialog import MonthlyScheduleDialog
 from ui.substitution_dialog import SubstitutionDialog, SubstitutionView
 from ui.attendance_dialog import AttendanceDialog
 from ui.timetable_export_dialog import TimetableExportDialog
@@ -105,13 +106,98 @@ class SimpleTooltip:
                 pass
             self.tip = None
 
+
+class ToastNotification(ctk.CTkFrame):
+    """
+    Ekranın sağ alt köşesinde yumuşakça beliren ve bir süre sonra otomatik
+    kapanan, kullanıcı akışını kesmeyen Apple stili modern bildirim kapsülü.
+    """
+    def __init__(self, master, message: str, toast_type: str = "success", duration_ms: int = 2800):
+        bg_colors = {
+            "success": ("#10B981", "#059669"),
+            "info": ("#0284C7", "#0369A1"),
+            "warning": ("#F59E0B", "#D97706"),
+            "danger": ("#EF4444", "#DC2626")
+        }
+        icons = {
+            "success": "✓",
+            "info": "ℹ",
+            "warning": "⚠️",
+            "danger": "✕"
+        }
+        bg, border = bg_colors.get(toast_type, bg_colors["success"])
+        icon = icons.get(toast_type, "✓")
+
+        super().__init__(
+            master,
+            fg_color="#1E293B",
+            corner_radius=10,
+            border_width=1,
+            border_color="#334155"
+        )
+        self.duration_ms = duration_ms
+
+        inner = ctk.CTkFrame(self, fg_color="transparent")
+        inner.pack(padx=14, pady=10)
+
+        badge = ctk.CTkFrame(inner, fg_color=bg, corner_radius=6, width=22, height=22)
+        badge.pack(side="left", padx=(0, 10))
+        badge.pack_propagate(False)
+
+        lbl_i = ctk.CTkLabel(
+            badge,
+            text=icon,
+            font=ctk.CTkFont(family=FONT_FAMILY, size=11, weight="bold"),
+            text_color="#FFFFFF"
+        )
+        lbl_i.pack(expand=True)
+
+        lbl_m = ctk.CTkLabel(
+            inner,
+            text=message,
+            font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
+            text_color="#F8FAFC"
+        )
+        lbl_m.pack(side="left", padx=(0, 10))
+
+        btn_x = ctk.CTkButton(
+            inner,
+            text="✕",
+            width=20,
+            height=20,
+            corner_radius=10,
+            fg_color="transparent",
+            hover_color="#334155",
+            text_color="#94A3B8",
+            font=ctk.CTkFont(family=FONT_FAMILY, size=10),
+            command=self.dismiss
+        )
+        btn_x.pack(side="right")
+
+        self.place(relx=0.98, rely=0.94, anchor="se")
+        self.lift()
+        self._after_id = self.after(self.duration_ms, self.dismiss)
+
+    def dismiss(self):
+        try:
+            if hasattr(self, "_after_id") and self._after_id:
+                self.after_cancel(self._after_id)
+                self._after_id = None
+        except Exception:
+            pass
+        try:
+            self.place_forget()
+            self.destroy()
+        except Exception:
+            pass
+
+
 class MainApp(ctk.CTk):
     def __init__(self, db: Optional[Database] = None):
         super().__init__()
         setup_customtkinter()
         self.title(f"{APP_NAME} v{APP_VERSION}")
-        self.geometry("1280x800")
-        self.minsize(1180, 720)
+        fit_window_to_screen(self, 1280, 760, min_w=960, min_h=600, margin_w=20, margin_h=50)
 
         if ICON_PATH.exists():
             try:
@@ -138,6 +224,7 @@ class MainApp(ctk.CTk):
         self.bind("<Control-z>", lambda e: self.do_undo())
         self.bind("<Control-y>", lambda e: self.do_redo())
         self.bind("<Control-s>", lambda e: self.save_changes())
+        self.bind("<Control-p>", lambda e: self.open_print_preview())
         # UndoManager Dinleyicisi
         self.undo_manager.register_callback(self.update_undo_redo_ui)
 
@@ -196,6 +283,19 @@ class MainApp(ctk.CTk):
 
     def get_current_week_str(self) -> str:
         return self.current_week_start.isoformat()
+
+    def show_toast(self, message: str, toast_type: str = "success", duration_ms: int = 2800):
+        """Kullanıcıya kaybolan şık bir bildirim rozeti sunar."""
+        try:
+            if hasattr(self, "_active_toast") and self._active_toast:
+                self._active_toast.dismiss()
+        except Exception:
+            pass
+        try:
+            self._active_toast = ToastNotification(self, message=message, toast_type=toast_type, duration_ms=duration_ms)
+        except Exception:
+            pass
+
 
     # --- 1. SOL MODERN NAVİGASYON (SIDEBAR - macOS SONOMA / SEQUOIA STYLE) ---
     def _build_sidebar(self):
@@ -272,7 +372,7 @@ class MainApp(ctk.CTk):
 
         main_nav_items = [
             ("weekly", "📅  Haftalık Nöbet"),
-            ("daily_summary", "☀️  Günün Özeti"),
+            ("daily_summary", "📆  Günün Özeti"),
             ("substitution", "🔄  İkame Sistemi"),
             ("teachers", "👥  Öğretmenler"),
             ("locations", "📍  Nöbet Yerleri"),
@@ -547,7 +647,8 @@ class MainApp(ctk.CTk):
                 self.content_container,
                 db=self.db,
                 on_open_substitution=self.open_substitution_dialog,
-                on_open_whatsapp=self.open_whatsapp_notice
+                on_open_whatsapp=self.open_whatsapp_notice,
+                on_navigate=self.switch_page
             )
         elif key == "teachers":
             view = TeacherManagementView(
@@ -637,32 +738,28 @@ class MainApp(ctk.CTk):
         if hasattr(self, "lbl_header_school"):
             self.lbl_header_school.configure(text=subtitle)
 
-        if hasattr(self, "left_header_box"):
-            if title or subtitle:
-                self.left_header_box.pack(side="left", padx=(16, 8), pady=8)
-            else:
-                self.left_header_box.pack_forget()
-
+        # Değişken başlık bileşenlerini temizle ve soldan sağa sırayla paketle
         if hasattr(self, "nav_card"):
-            if show_week_nav:
-                if key == "weekly":
-                    self.nav_card.pack(side="left", padx=(16, 8), pady=10)
-                else:
-                    self.nav_card.pack(side="right", padx=(0, 8), pady=10)
-            else:
-                self.nav_card.pack_forget()
-
+            self.nav_card.pack_forget()
         if hasattr(self, "action_bar_frame"):
-            if key == "weekly":
-                self.action_bar_frame.pack(side="right", padx=(0, 8), pady=10)
-            else:
-                self.action_bar_frame.pack_forget()
-
+            self.action_bar_frame.pack_forget()
         if hasattr(self, "lbl_toolbar_summary"):
+            self.lbl_toolbar_summary.pack_forget()
+        if hasattr(self, "left_header_box"):
+            self.left_header_box.pack_forget()
+
+        if title or subtitle:
+            self.left_header_box.pack(side="left", padx=(16, 8), pady=8)
+
+        if show_week_nav:
             if key == "weekly":
-                self.lbl_toolbar_summary.pack(side="left", padx=16, pady=10)
+                self.nav_card.pack(side="left", padx=(12, 6), pady=10)
+                if hasattr(self, "action_bar_frame"):
+                    self.action_bar_frame.pack(side="left", padx=(0, 6), pady=10)
+                if hasattr(self, "lbl_toolbar_summary"):
+                    self.lbl_toolbar_summary.pack(side="left", padx=(6, 8), pady=10)
             else:
-                self.lbl_toolbar_summary.pack_forget()
+                self.nav_card.pack(side="right", padx=(0, 8), pady=10)
 
     def on_teachers_data_changed(self):
         self.schedule_grid.refresh()
@@ -696,7 +793,7 @@ class MainApp(ctk.CTk):
             corner_radius=0,
             height=58,
             border_width=1,
-            border_color="#E5E5EA"
+            border_color="#CBD5E1"
         )
         self.top_header_frame.pack(fill="x", side="top")
 
@@ -706,7 +803,7 @@ class MainApp(ctk.CTk):
             self.left_header_box,
             text="",
             font=ctk.CTkFont(family=FONT_FAMILY, size=15, weight="bold"),
-            text_color="#1D1D1F"
+            text_color="#0F172A"
         )
         self.lbl_title.pack(anchor="w")
 
@@ -714,26 +811,30 @@ class MainApp(ctk.CTk):
             self.left_header_box,
             text="",
             font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
-            text_color="#86868B"
+            text_color="#475569"
         )
         self.lbl_header_school.pack(anchor="w")
 
         # Üst Sağ Hızlı İkon Kapsülü (Duyurular & Geri Bildirim - Apple Minimal İkon Dock)
         self.header_actions_box = ctk.CTkFrame(
             self.top_header_frame,
-            fg_color="#F5F5F7",
+            fg_color="#F8FAFC",
             corner_radius=10,
             border_width=1,
-            border_color="#E5E5EA"
+            border_color="#CBD5E1"
         )
         self.header_actions_box.pack(side="right", padx=(0, 16), pady=10)
 
         # Aktif Müdür Yardımcısı Profili (Bu Bilgisayarda İşlem Yapan Yönetici)
         cur_vp = self.db.get_active_vice_principal() if hasattr(self.db, "get_active_vice_principal") else "Müdür Yrd."
+        vp_disp = f"👤 {cur_vp}"
+        if len(vp_disp) > 17:
+            vp_disp = vp_disp[:16] + "…"
         self.btn_vp_profile = ctk.CTkButton(
             self.header_actions_box,
-            text=f"👤 {cur_vp}",
-            height=30,
+            text=vp_disp,
+            width=105,
+            height=32,
             font=ctk.CTkFont(family=FONT_FAMILY, size=11, weight="bold"),
             fg_color="#F0F9FF",
             hover_color="#E0F2FE",
@@ -743,14 +844,15 @@ class MainApp(ctk.CTk):
             corner_radius=8,
             command=self._on_vp_profile_clicked
         )
-        self.btn_vp_profile.pack(side="left", padx=(4, 4), pady=3)
+        self.btn_vp_profile.pack(side="left", padx=(4, 2), pady=2)
         self.vp_tooltip = SimpleTooltip(self.btn_vp_profile, f"Aktif Yönetici: {cur_vp}. Değiştirmek veya ayarları açmak için tıklayın.")
 
         # Yerel Ağ & Eşitleme Durum Rozeti (Offline-First Canlı Gösterge)
         self.btn_lan_badge = ctk.CTkButton(
             self.header_actions_box,
             text="🌐 Yerel Mod",
-            height=30,
+            width=95,
+            height=32,
             font=ctk.CTkFont(family=FONT_FAMILY, size=11, weight="bold"),
             fg_color="#F8FAFC",
             hover_color="#F1F5F9",
@@ -760,66 +862,50 @@ class MainApp(ctk.CTk):
             corner_radius=8,
             command=self._on_lan_badge_clicked
         )
-        self.btn_lan_badge.pack(side="left", padx=(2, 6), pady=3)
+        self.btn_lan_badge.pack(side="left", padx=(2, 4), pady=2)
         self.lan_tooltip = SimpleTooltip(self.btn_lan_badge, "Ağ Durumu: Yerel veritabanı aktif")
 
         self.btn_feedback = ctk.CTkButton(
             self.header_actions_box,
             text="💬",
-            width=32,
+            width=30,
             height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=14),
+            font=ctk.CTkFont(family=FONT_FAMILY, size=13),
             fg_color="transparent",
-            hover_color="#E5E5EA",
-            text_color="#1D1D1F",
+            hover_color="#E2E8F0",
+            text_color="#0F172A",
             border_width=0,
             corner_radius=8,
             command=self.open_feedback_dialog
         )
-        self.btn_feedback.pack(side="right", padx=(1, 3), pady=3)
+        self.btn_feedback.pack(side="right", padx=(1, 3), pady=2)
         SimpleTooltip(self.btn_feedback, "Geri Bildirim Gönder")
-
-        self.btn_guide = ctk.CTkButton(
-            self.header_actions_box,
-            text="📖",
-            width=32,
-            height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=14),
-            fg_color="transparent",
-            hover_color="#E5E5EA",
-            text_color="#1D1D1F",
-            border_width=0,
-            corner_radius=8,
-            command=lambda: self.switch_page("guide")
-        )
-        self.btn_guide.pack(side="right", padx=(3, 1), pady=3)
-        SimpleTooltip(self.btn_guide, "Kullanım Kılavuzu & Yardım")
 
         self.btn_announcements = ctk.CTkButton(
             self.header_actions_box,
             text="🔔",
-            width=32,
+            width=30,
             height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=14),
+            font=ctk.CTkFont(family=FONT_FAMILY, size=13),
             fg_color="transparent",
-            hover_color="#E5E5EA",
-            text_color="#1D1D1F",
+            hover_color="#E2E8F0",
+            text_color="#0F172A",
             border_width=0,
             corner_radius=8,
             command=self.open_announcements_dialog
         )
-        self.btn_announcements.pack(side="right", padx=(3, 1), pady=3)
+        self.btn_announcements.pack(side="right", padx=(2, 1), pady=2)
         SimpleTooltip(self.btn_announcements, "Sistem Duyuruları")
 
         # Üst Sol Hafta Gezinme Kapsülü (Apple Segmented Control Stili)
         self.nav_card = ctk.CTkFrame(
             self.top_header_frame,
-            fg_color="#F5F5F7",
+            fg_color="#F8FAFC",
             corner_radius=10,
             border_width=1,
-            border_color="#E5E5EA"
+            border_color="#CBD5E1"
         )
-        self.nav_card.pack(side="left", padx=(16, 8), pady=10)
+        self.nav_card.pack(side="left", padx=(12, 6), pady=10)
 
         self.btn_undo = None
         self.btn_redo = None
@@ -827,99 +913,101 @@ class MainApp(ctk.CTk):
         btn_prev = ctk.CTkButton(
             self.nav_card,
             text="‹",
-            width=30,
+            width=28,
             height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=16, weight="bold"),
+            font=ctk.CTkFont(family=FONT_FAMILY, size=15, weight="bold"),
             fg_color="transparent",
-            hover_color="#E5E5EA",
-            text_color="#1D1D1F",
+            hover_color="#E2E8F0",
+            text_color="#0F172A",
             border_width=0,
             corner_radius=8,
             command=self.prev_week
         )
-        btn_prev.pack(side="left", padx=(3, 1), pady=3)
+        btn_prev.pack(side="left", padx=(2, 1), pady=2)
         SimpleTooltip(btn_prev, "Önceki Hafta")
 
         self.lbl_week_range = ctk.CTkLabel(
             self.nav_card,
             text="",
             height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=13, weight="bold"),
-            text_color="#1D1D1F",
+            font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
+            text_color="#0F172A",
             fg_color="#FFFFFF",
             corner_radius=8,
-            padx=12,
+            border_width=1,
+            border_color="#CBD5E1",
+            padx=8,
             pady=0
         )
-        self.lbl_week_range.pack(side="left", padx=2, pady=3)
+        self.lbl_week_range.pack(side="left", padx=1, pady=2)
 
         btn_next = ctk.CTkButton(
             self.nav_card,
             text="›",
-            width=30,
+            width=28,
             height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=16, weight="bold"),
+            font=ctk.CTkFont(family=FONT_FAMILY, size=15, weight="bold"),
             fg_color="transparent",
-            hover_color="#E5E5EA",
-            text_color="#1D1D1F",
+            hover_color="#E2E8F0",
+            text_color="#0F172A",
             border_width=0,
             corner_radius=8,
             command=self.next_week
         )
-        btn_next.pack(side="left", padx=(1, 2), pady=3)
+        btn_next.pack(side="left", padx=(1, 2), pady=2)
         SimpleTooltip(btn_next, "Sonraki Hafta")
 
         btn_today = ctk.CTkButton(
             self.nav_card,
             text="Bugün",
-            width=56,
+            width=48,
             height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
-            fg_color="#EBF5FF",
-            hover_color="#D6EBFF",
-            text_color="#007AFF",
+            font=ctk.CTkFont(family=FONT_FAMILY, size=11, weight="bold"),
+            fg_color="#DBEAFE",
+            hover_color="#BFDBFE",
+            text_color="#1D4ED8",
             border_width=0,
             corner_radius=8,
             command=self.current_week
         )
-        btn_today.pack(side="left", padx=(2, 3), pady=3)
+        btn_today.pack(side="left", padx=(2, 2), pady=2)
         SimpleTooltip(btn_today, "Bu Haftaya Dön")
 
-        div_nav = ctk.CTkFrame(self.nav_card, fg_color="#E5E5EA", width=1, height=18)
-        div_nav.pack(side="left", padx=4, pady=7)
+        div_nav = ctk.CTkFrame(self.nav_card, fg_color="#E2E8F0", width=1, height=18)
+        div_nav.pack(side="left", padx=2, pady=5)
 
         self.btn_undo = ctk.CTkButton(
             self.nav_card,
             text="↶",
-            width=28,
+            width=26,
             height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=15, weight="bold"),
+            font=ctk.CTkFont(family=FONT_FAMILY, size=14, weight="bold"),
             fg_color="transparent",
-            hover_color="#E5E5EA",
+            hover_color="#E2E8F0",
             text_color="#8E8E93",
             state="disabled",
             border_width=0,
             corner_radius=8,
             command=self.do_undo
         )
-        self.btn_undo.pack(side="left", padx=1, pady=3)
+        self.btn_undo.pack(side="left", padx=1, pady=2)
         self.tip_undo = SimpleTooltip(self.btn_undo, "Geri Al (Ctrl+Z)")
 
         self.btn_redo = ctk.CTkButton(
             self.nav_card,
             text="↷",
-            width=28,
+            width=26,
             height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=15, weight="bold"),
+            font=ctk.CTkFont(family=FONT_FAMILY, size=14, weight="bold"),
             fg_color="transparent",
-            hover_color="#E5E5EA",
+            hover_color="#E2E8F0",
             text_color="#8E8E93",
             state="disabled",
             border_width=0,
             corner_radius=8,
             command=self.do_redo
         )
-        self.btn_redo.pack(side="left", padx=(1, 3), pady=3)
+        self.btn_redo.pack(side="left", padx=(1, 2), pady=2)
         self.tip_redo = SimpleTooltip(self.btn_redo, "İleri Al (Ctrl+Y)")
 
         # Apple Toolbar Durum Özeti (Orta Alan Dolgusu)
@@ -927,9 +1015,8 @@ class MainApp(ctk.CTk):
             self.top_header_frame,
             text="",
             font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
-            text_color="#86868B"
+            text_color="#059669"
         )
-        self.lbl_toolbar_summary.pack(side="left", padx=16, pady=10)
 
     # --- 3. İSTATİSTİK (KPI) KARTLARI (Kullanıcı Talebiyle Kaldırıldı - Dikey Alan Kazanımı) ---
     def _build_kpi_cards(self, parent=None):
@@ -942,121 +1029,125 @@ class MainApp(ctk.CTk):
         # Operasyonel Aksiyon Kapsülü (Apple HIG Soft Pill Dock)
         self.action_bar_frame = ctk.CTkFrame(
             self.top_header_frame,
-            fg_color="#F5F5F7",
+            fg_color="#F8FAFC",
             corner_radius=10,
             border_width=1,
-            border_color="#E5E5EA"
+            border_color="#CBD5E1"
         )
-        self.action_bar_frame.pack(side="right", padx=(0, 8), pady=10)
+        self.action_bar_frame.pack(side="left", padx=(0, 6), pady=10)
 
         # 1. ⚡ Dağıt (Apple Soft Blue Pill)
         self.btn_distribute = ctk.CTkButton(
             self.action_bar_frame,
             text="⚡ Dağıt",
-            width=82,
+            width=72,
             height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=13, weight="bold"),
-            fg_color="#EBF5FF",
-            hover_color="#D6EBFF",
-            text_color="#007AFF",
+            font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
+            fg_color="#DBEAFE",
+            hover_color="#BFDBFE",
+            text_color="#1D4ED8",
             border_width=0,
             corner_radius=8,
             command=self.open_auto_distribution
         )
-        self.btn_distribute.pack(side="left", padx=2, pady=3)
+        self.btn_distribute.pack(side="left", padx=2, pady=2)
         SimpleTooltip(self.btn_distribute, "Otomatik Nöbet Dağıtım Sihirbazı")
 
-        # 2. 🔄 İkame Sistemi (Apple Indigo/Purple Soft Pill)
+        # 2. 🔄 İkame (Apple Indigo/Purple Soft Pill)
         self.btn_substitution = ctk.CTkButton(
             self.action_bar_frame,
-            text="🔄 İkame Sistemi",
-            width=124,
+            text="🔄 İkame",
+            width=76,
             height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=13, weight="bold"),
-            fg_color="#F5F3FF",
-            hover_color="#EDE9FE",
-            text_color="#5856D6",
+            font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
+            fg_color="#EDE9FE",
+            hover_color="#DDD6FE",
+            text_color="#6D28D9",
             border_width=0,
             corner_radius=8,
             command=self.open_substitution_dialog
         )
-        self.btn_substitution.pack(side="left", padx=2, pady=3)
+        self.btn_substitution.pack(side="left", padx=2, pady=2)
         SimpleTooltip(self.btn_substitution, "Boş Ders Doldurma ve Nöbetçi İkame Asistanı")
 
         # 3. ↔ Nöbet Kaydır (Ultra-Minimalist İkon + Tooltip)
         self.btn_shift = ctk.CTkButton(
             self.action_bar_frame,
             text="↔",
-            width=32,
+            width=28,
             height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=14, weight="bold"),
+            font=ctk.CTkFont(family=FONT_FAMILY, size=13, weight="bold"),
             fg_color="transparent",
-            hover_color="#E5E5EA",
-            text_color="#1D1D1F",
+            hover_color="#E2E8F0",
+            text_color="#0F172A",
             border_width=0,
             corner_radius=8,
             command=self.open_shift_dialog
         )
-        self.btn_shift.pack(side="left", padx=1, pady=3)
+        self.btn_shift.pack(side="left", padx=1, pady=2)
         SimpleTooltip(self.btn_shift, "Nöbet Rotasyonu ve Hafta Kaydırma")
 
         # 5. 🖨️ Baskı Önizleme (Ultra-Minimalist İkon + Tooltip)
         self.btn_quick_print = ctk.CTkButton(
             self.action_bar_frame,
             text="🖨️",
-            width=32,
+            width=28,
             height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=14),
+            font=ctk.CTkFont(family=FONT_FAMILY, size=13),
             fg_color="transparent",
-            hover_color="#E5E5EA",
-            text_color="#1D1D1F",
+            hover_color="#E2E8F0",
+            text_color="#0F172A",
             border_width=0,
             corner_radius=8,
             command=self.open_print_preview
         )
-        self.btn_quick_print.pack(side="left", padx=1, pady=3)
+        self.btn_quick_print.pack(side="left", padx=1, pady=2)
         SimpleTooltip(self.btn_quick_print, "Baskı Önizleme ve Yazdır")
 
         # 6. ••• Tüm İşlemler Popover (İkon + Ok Düğmesi)
         self.btn_actions = ctk.CTkButton(
             self.action_bar_frame,
             text="••• ▾",
-            width=52,
+            width=46,
             height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=13, weight="bold"),
+            font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
             fg_color="#FFFFFF",
-            hover_color="#E5E5EA",
-            text_color="#1D1D1F",
+            hover_color="#F1F5F9",
+            text_color="#0F172A",
             border_width=1,
-            border_color="#E5E5EA",
+            border_color="#CBD5E1",
             corner_radius=8,
             command=self.open_unified_actions_menu
         )
-        self.btn_actions.pack(side="left", padx=2, pady=3)
+        self.btn_actions.pack(side="left", padx=2, pady=2)
         SimpleTooltip(self.btn_actions, "Hafta Aktarma, Çıktılar ve Tüm İşlemler")
         self.btn_week_ops = self.btn_actions
         self.btn_export = self.btn_actions
         self.btn_more = self.btn_actions
 
-        div_b = ctk.CTkFrame(self.action_bar_frame, fg_color="#E5E5EA", width=1, height=18)
-        div_b.pack(side="left", padx=3, pady=7)
+        div_b = ctk.CTkFrame(self.action_bar_frame, fg_color="#E2E8F0", width=1, height=18)
+        div_b.pack(side="left", padx=2, pady=5)
 
         # 7. ✓ Kaydet (Apple Soft Green Pill Buton)
         self.btn_save = ctk.CTkButton(
             self.action_bar_frame,
             text="✓ Kaydet",
-            width=92,
+            width=78,
             height=32,
-            font=ctk.CTkFont(family=FONT_FAMILY, size=13, weight="bold"),
-            fg_color="#E8F8EE",
-            hover_color="#D1F2DE",
-            text_color="#34C759",
+            font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
+            fg_color="#D1FAE5",
+            hover_color="#A7F3D0",
+            text_color="#047857",
             border_width=0,
             corner_radius=8,
             command=self.save_changes
         )
-        self.btn_save.pack(side="left", padx=(2, 3), pady=3)
+        self.btn_save.pack(side="left", padx=(2, 3), pady=2)
         SimpleTooltip(self.btn_save, "Değişiklikleri Kaydet (Ctrl+S)")
+
+        # Çizelge durumu etiketini de aksiyon çubuğundan hemen sonra paketle
+        if hasattr(self, "lbl_toolbar_summary"):
+            self.lbl_toolbar_summary.pack(side="left", padx=(6, 8), pady=10)
 
         # Geriye dönük uyumluluk için tk.Menu referansları
         self.week_ops_menu = tk.Menu(self, tearoff=0)
@@ -1114,10 +1205,12 @@ class MainApp(ctk.CTk):
         self.more_menu.add_command(label="💰 Ay Sonu İkame & Ek Ders İcmali", command=self.open_ek_ders_dialog)
         self.more_menu.add_command(label="📚 Ders Programı Rapor Merkezi", command=lambda: self.switch_page("reports"))
         self.more_menu.add_separator()
+        self.more_menu.add_command(label="📅 Aylık Rotasyonlu Nöbet Çizelgesi...", command=self.open_monthly_schedule_dialog)
         self.more_menu.add_command(label="🔄 Nöbet Rotasyon ve Kaydırma Ayarları...", command=self.open_shift_dialog)
         self.more_menu.add_command(label="💾 Sistem Veritabanı Yedekleme...", command=lambda: self.switch_page("backup"))
 
         self.reports_menu = tk.Menu(self, tearoff=0)
+        self.reports_menu.add_command(label="📅 Aylık Rotasyonlu Nöbet Çizelgesi & Kitapçık...", command=self.open_monthly_schedule_dialog)
         self.reports_menu.add_command(label="🖨️ Nöbet Çizelgesi Önizleme & Yazdır", command=self.open_print_preview)
         self.reports_menu.add_command(label="📄 Nöbet Çizelgesi PDF Kaydet", command=self.export_pdf)
         self.reports_menu.add_command(label="📊 Nöbet Çizelgesi Excel Kaydet", command=self.export_excel)
@@ -1236,7 +1329,7 @@ class MainApp(ctk.CTk):
             btn = ctk.CTkButton(
                 card,
                 text=label_txt,
-                height=30,
+                height=32,
                 anchor="w",
                 font=ctk.CTkFont(family=FONT_FAMILY, size=13, weight="bold" if accent else "normal"),
                 fg_color="#EBF5FF" if accent else "transparent",
@@ -1291,7 +1384,8 @@ class MainApp(ctk.CTk):
             get_current_week=self.get_current_week_str,
             on_data_changed=self.on_duty_data_changed,
             on_cell_selected=self.on_cell_selected,
-            on_open_whatsapp=self.open_whatsapp_notice
+            on_open_whatsapp=self.open_whatsapp_notice,
+                on_navigate=self.switch_page
         )
         self.schedule_grid.pack(fill="both", expand=True)
 
@@ -1311,7 +1405,7 @@ class MainApp(ctk.CTk):
     # --- 6. ALT BİLGİ / DURUM ÇUBUĞU / LEGEND (macOS STATUS BAR STYLE) ---
     def _build_footer(self, parent=None):
         target = parent if parent is not None else self.main_container
-        self.footer_frame = ctk.CTkFrame(target, fg_color="#FFFFFF", height=32, corner_radius=0, border_width=1, border_color="#E5E5EA")
+        self.footer_frame = ctk.CTkFrame(target, fg_color="#FFFFFF", height=32, corner_radius=0, border_width=1, border_color="#CBD5E1")
         self.footer_frame.pack(fill="x", side="bottom")
 
         # Sol Gösterge (Legend)
@@ -1319,10 +1413,11 @@ class MainApp(ctk.CTk):
         legend_box.pack(side="left", padx=12, pady=3)
 
         badges = [
-            ("⚪ Normal Görev", "#1D1D1F"),
-            ("🔒 Sabit Görev", "#FF9500"),
-            ("🔴 Eksik Nöbet", "#FF3B30"),
-            ("🔵 Seçili Hücre", "#007AFF"),
+            ("⚪ Normal Görev", "#0F172A"),
+            ("🔒 Sabit Görev", "#D97706"),
+            ("🔴 Eksik Nöbet", "#DC2626"),
+            ("🚫 Kapalı Alan", "#64748B"),
+            ("🔵 Seçili Hücre", "#2563EB"),
         ]
         for txt, color in badges:
             lbl = ctk.CTkLabel(
@@ -1338,7 +1433,7 @@ class MainApp(ctk.CTk):
             self.footer_frame,
             text="Hazır. Öğretmenleri sürükleyerek veya tıklayarak detayını inceleyebilirsiniz.",
             font=ctk.CTkFont(family=FONT_FAMILY, size=12),
-            text_color="#6E6E73"
+            text_color="#334155"
         )
         self.lbl_status.pack(side="left", padx=8)
 
@@ -1401,8 +1496,11 @@ class MainApp(ctk.CTk):
             self.lbl_sidebar_principal.configure(text=f"Müdür: {school.principal_name}" if school.principal_name else "Müdürlük")
         if hasattr(self, "btn_vp_profile") and hasattr(self.db, "get_active_vice_principal"):
             active_vp = self.db.get_active_vice_principal()
-            self.btn_vp_profile.configure(text=f"👤 {active_vp}")
-            if hasattr(self, "vp_tooltip"):
+            vp_disp = f"👤 {active_vp}"
+            if len(vp_disp) > 17:
+                vp_disp = vp_disp[:16] + "…"
+            self.btn_vp_profile.configure(text=vp_disp)
+            if hasattr(self, "vp_tooltip") and self.vp_tooltip:
                 self.vp_tooltip.text = f"Aktif Yönetici: {active_vp}. Değiştirmek veya ayarları açmak için tıklayın." 
 
         end_date = self.current_week_start + datetime.timedelta(days=4)
@@ -1421,11 +1519,20 @@ class MainApp(ctk.CTk):
         matrix = self.duty_service.get_grid_matrix(self.get_current_week_str())
         locations = matrix["locations"]
         days = matrix["days"]
-        total_slots = sum(loc.capacity for loc in locations) * len(days)
+        closed_slots = matrix.get("closed_slots", set())
         assign_map = matrix["assignments"]
-        filled_count = sum(1 for a in assign_map.values() if a.teacher_id)
+
+        open_keys = [
+            (d.id, loc.id, s)
+            for d in days
+            for loc in locations
+            for s in range(loc.capacity)
+            if (d.id, loc.id, s) not in closed_slots
+        ]
+        total_slots = len(open_keys)
+        filled_count = sum(1 for k in open_keys if assign_map.get(k) and assign_map[k].teacher_id)
         missing_count = max(0, total_slots - filled_count)
-        fixed_count = sum(1 for a in assign_map.values() if a.fixed and a.teacher_id)
+        fixed_count = sum(1 for k in open_keys if assign_map.get(k) and assign_map[k].fixed and assign_map[k].teacher_id)
         rate_pct = int(filled_count / total_slots * 100) if total_slots > 0 else 0
 
         if hasattr(self, "lbl_toolbar_summary"):
@@ -1579,7 +1686,14 @@ class MainApp(ctk.CTk):
     def on_duty_data_changed(self):
         self.has_unsaved_changes = True
         self.update_header_info()
-        self.lbl_status.configure(text="Çizelgede değişiklik yapıldı. [💾 Değişiklikleri Kaydet] ile kalıcı yapabilirsiniz.")
+        self.lbl_status.configure(text="Çizelgede değişiklik yapıldı. [✓ Kaydet] ile kalıcı yapabilirsiniz.")
+        if hasattr(self, "btn_save") and self.btn_save:
+            self.btn_save.configure(
+                text="● Kaydet",
+                fg_color="#FEF3C7",
+                hover_color="#FDE68A",
+                text_color="#B45309"
+            )
 
     def update_undo_redo_ui(self):
         can_u = self.undo_manager.can_undo()
@@ -1627,19 +1741,35 @@ class MainApp(ctk.CTk):
             self.schedule_grid.refresh()
             self.on_duty_data_changed()
             self.lbl_status.configure(text="Son işlem geri alındı.")
+            self.show_toast("Son işlem geri alındı (Ctrl+Z)", "info")
 
     def do_redo(self):
         if self.undo_manager.redo():
             self.schedule_grid.refresh()
             self.on_duty_data_changed()
             self.lbl_status.configure(text="Geri alınan işlem tekrar uygulandı.")
+            self.show_toast("İşlem tekrar uygulandı (Ctrl+Y)", "info")
 
     def save_changes(self):
         self.has_unsaved_changes = False
         now_str = datetime.datetime.now().strftime('%H:%M')
         if hasattr(self, "lbl_last_save"):
             self.lbl_last_save.configure(text=f"Son kayıt: Bugün {now_str}")
+        if hasattr(self, "btn_save") and self.btn_save:
+            self.btn_save.configure(
+                text="✓ Kaydedildi",
+                fg_color="#D1FAE5",
+                hover_color="#A7F3D0",
+                text_color="#047857"
+            )
+            self.after(1800, lambda: self.btn_save.configure(
+                text="✓ Kaydet",
+                fg_color="#D1FAE5",
+                hover_color="#A7F3D0",
+                text_color="#047857"
+            ) if hasattr(self, "btn_save") and not self.has_unsaved_changes else None)
         self.lbl_status.configure(text="Tüm değişiklikler başarıyla veritabanına kaydedildi.")
+        self.show_toast("Tüm değişiklikler başarıyla veritabanına kaydedildi.", "success")
         messagebox.showinfo("Kayıt", "Nöbet çizelgesi değişiklikleri kaydedildi.")
 
     # --- Diyaloglar ---
@@ -1684,6 +1814,15 @@ class MainApp(ctk.CTk):
             current_week_str=self.get_current_week_str(),
             on_applied=lambda: [self.schedule_grid.refresh(), self.on_duty_data_changed()],
             advance_week_callback=self.advance_to_next_week
+        )
+
+    def open_monthly_schedule_dialog(self):
+        MonthlyScheduleDialog(
+            parent=self,
+            db=self.db,
+            duty_service=self.duty_service,
+            current_week_str=self.get_current_week_str(),
+            on_applied=lambda: [self.schedule_grid.refresh(), self.on_duty_data_changed()]
         )
 
     def open_teachers(self):
@@ -1784,7 +1923,7 @@ class MainApp(ctk.CTk):
         if hasattr(self, "detail_panel") and self.detail_panel:
             _recursive_update_buttons(self.detail_panel)
 
-    def open_print_preview(self):
+    def open_print_preview(self, approval_date: Optional[str] = None):
         """Haftalık nöbet çizelgesini Evrensel Baskı ve Önizleme Merkezi'nde açar."""
         from ui.preview_dialog import PrintPreviewDialog
         import tempfile
@@ -1796,8 +1935,8 @@ class MainApp(ctk.CTk):
         tmp_html = tempfile.NamedTemporaryFile(delete=False, suffix=".html", mode="w", encoding="utf-8")
         tmp_html.close()
         try:
-            self.export_service.export_pdf(week, Path(tmp_pdf.name))
-            self.export_service.export_html(week, Path(tmp_html.name))
+            self.export_service.export_pdf(week, Path(tmp_pdf.name), approval_date=approval_date)
+            self.export_service.export_html(week, Path(tmp_html.name), approval_date=approval_date)
             PrintPreviewDialog(
                 parent=self,
                 title=f"Haftalık Nöbet Çizelgesi Önizleme ({week})",
@@ -2206,7 +2345,7 @@ class MainApp(ctk.CTk):
                     fg_color="#059669",
                     hover_color="#047857",
                     text_color="#FFFFFF",
-                    height=30,
+                    height=32,
                     corner_radius=8,
                     command=lambda: self._open_update_center(info, svc)
                 )
@@ -2416,7 +2555,7 @@ class MainApp(ctk.CTk):
                 self.lan_tooltip.text = "Ana sunucu taranıyor ve güncellemeler kontrol ediliyor..."
         elif status == "offline":
             self.btn_lan_badge.configure(
-                text="🟡 Yerel Mod (Çevrimdışı)",
+                text="🟡 Çevrimdışı",
                 fg_color="#FFFBEB",
                 hover_color="#FEF3C7",
                 text_color="#B45309",
@@ -2479,6 +2618,12 @@ class MainApp(ctk.CTk):
             self.open_settings(initial_tab="security")
 
     def on_close(self):
+        try:
+            if hasattr(self, "_active_toast") and self._active_toast:
+                self._active_toast.dismiss()
+                self._active_toast = None
+        except Exception:
+            pass
         try:
             from logic.network_service import stop_global_host_service
             stop_global_host_service()

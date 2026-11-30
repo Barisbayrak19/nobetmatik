@@ -25,7 +25,7 @@ except ImportError:
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_SECONDARY, COLOR_SUCCESS,
     COLOR_BORDER, COLOR_BORDER_STRONG, COLOR_TEXT_MAIN, COLOR_TEXT_MUTED,
-    FONT_FAMILY, FONT_SIZE_BASE
+    FONT_FAMILY, FONT_SIZE_BASE, fit_window_to_screen
 )
 from core.logger import logger
 
@@ -41,9 +41,8 @@ class PrintPreviewDialog(ctk.CTkToplevel):
     ):
         super().__init__(parent)
         self.title(f"🖨️ {title}")
-        self.geometry("1100x820")
-        self.minsize(880, 580)
         self.configure(fg_color=COLOR_BG)
+        fit_window_to_screen(self, 1100, 760, min_w=780, min_h=520, parent=parent)
 
         self.html_path = html_path
         self.pdf_path = pdf_path

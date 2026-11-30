@@ -11,7 +11,7 @@ from logic.auto_scheduler import AutoScheduler
 from ui.theme import (
     COLOR_CARD, COLOR_PRIMARY, COLOR_SUCCESS, COLOR_BG, COLOR_BORDER,
     COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, COLOR_WARNING, COLOR_PRIMARY_HOVER, FONT_FAMILY,
-    create_modern_button
+    create_modern_button, fit_window_to_screen
 )
 from core.logger import logger
 
@@ -80,97 +80,105 @@ class DistributionView(ttk.Frame):
         )
         btn_recalc.pack(side="right")
 
-        # Dağıtım İlkeleri ve Kuralları Kartı
+        # Dağıtım İlkeleri ve Kuralları Kartı (2 Sütunlu Responsive Grid)
         principles_frame = ttk.LabelFrame(top_frame, text=" ⚙️ Nöbet Dağıtım İlkeleri ve Kural Tercihleri (Kullanıcı Seçimli) ", padding=(12, 8))
         principles_frame.pack(fill="x", pady=(2, 6))
-
-        # Satır 1: İkinci Nöbet ve Doluluk İlkeleri
-        r1 = ttk.Frame(principles_frame)
-        r1.pack(fill="x", pady=2)
+        principles_frame.columnconfigure(0, weight=1)
+        principles_frame.columnconfigure(1, weight=1)
 
         cb_second = ttk.Checkbutton(
-            r1,
+            principles_frame,
             text="⚠️ Yetersiz kalırsa 2. nöbet günü ver (Seçilmezse kimseye 2. nöbet verilmez)",
             variable=self.allow_second_duty_var,
             command=self.calculate_preview
         )
-        cb_second.pack(side="left", padx=(0, 20))
+        cb_second.grid(row=0, column=0, sticky="w", padx=(0, 14), pady=2)
 
         cb_full = ttk.Checkbutton(
-            r1,
+            principles_frame,
             text="📚 Tüm dersleri dolu olsa bile nöbet ver (Mevzuat teneffüs görevi)",
             variable=self.full_day_lessons_var,
             command=self.calculate_preview
         )
-        cb_full.pack(side="left", padx=(0, 20))
+        cb_full.grid(row=0, column=1, sticky="w", pady=2)
 
         cb_only_lessons = ttk.Checkbutton(
-            r1,
+            principles_frame,
             text="🏫 Dersi olmayan (boş) günlere nöbet verme",
             variable=self.only_days_with_lessons_var,
             command=self.calculate_preview
         )
-        cb_only_lessons.pack(side="left")
-
-        # Satır 2: Koruma, Ardışıklık ve Kıdem
-        r2 = ttk.Frame(principles_frame)
-        r2.pack(fill="x", pady=2)
+        cb_only_lessons.grid(row=1, column=0, sticky="w", padx=(0, 14), pady=2)
 
         cb_fixed = ttk.Checkbutton(
-            r2,
+            principles_frame,
             text="🔒 Sabit nöbetleri koru (Kilitli görevleri değiştirme)",
             variable=self.preserve_fixed_var,
             command=self.calculate_preview
         )
-        cb_fixed.pack(side="left", padx=(0, 20))
+        cb_fixed.grid(row=1, column=1, sticky="w", pady=2)
 
         cb_consec = ttk.Checkbutton(
-            r2,
+            principles_frame,
             text="🚫 Ardışık günleri engelle (Üst üste gün verme)",
             variable=self.avoid_consecutive_var,
             command=self.calculate_preview
         )
-        cb_consec.pack(side="left", padx=(0, 20))
+        cb_consec.grid(row=2, column=0, sticky="w", padx=(0, 14), pady=2)
 
         cb_pref = ttk.Checkbutton(
-            r2,
+            principles_frame,
             text="⭐ Öğretmen gün tercihlerini dikkate al (+/- Tercihler)",
             variable=self.consider_preferences_var,
             command=self.calculate_preview
         )
-        cb_pref.pack(side="left", padx=(0, 20))
+        cb_pref.grid(row=2, column=1, sticky="w", pady=2)
 
         cb_rot = ttk.Checkbutton(
-            r2,
+            principles_frame,
             text="🔄 Geçen haftaya göre gün/yer rotasyonu yap",
             variable=self.consider_rotation_var,
             command=self.calculate_preview
         )
-        cb_rot.pack(side="left", padx=(0, 20))
+        cb_rot.grid(row=3, column=0, sticky="w", padx=(0, 14), pady=2)
 
         cb_senior = ttk.Checkbutton(
-            r2,
+            principles_frame,
             text="🎖️ 20/25 yıl kıdem muafiyet taleplerini uygula",
             variable=self.honor_seniority_var,
             command=self.calculate_preview
         )
-        cb_senior.pack(side="left")
-
-        # Satır 3: Boş Derslerde Eşli Nöbet (Tandem / Adil Dengeleme)
-        r3 = ttk.Frame(principles_frame)
-        r3.pack(fill="x", pady=2)
+        cb_senior.grid(row=3, column=1, sticky="w", pady=2)
 
         cb_co_duty = ttk.Checkbutton(
-            r3,
+            principles_frame,
             text="👥 Nöbetsiz kalan öğretmenleri boş derslerinde eşli / destek nöbetçi ata (Tandem Nöbet)",
             variable=self.assign_co_duty_var,
             command=self.calculate_preview
         )
-        cb_co_duty.pack(side="left")
+        cb_co_duty.grid(row=4, column=0, columnspan=2, sticky="w", pady=2)
 
         # Teklif / Bilgilendirme Kart Alanı
         self.proposal_frame = ttk.Frame(top_frame)
         self.proposal_frame.pack(fill="x", pady=(2, 4))
+
+        # Alt Buton Alanı (Küçük ekranlarda da görünür kalması için notebook'tan önce pack edilir)
+        bottom_frame = ttk.Frame(self, padding=(16, 8, 16, 10))
+        bottom_frame.pack(fill="x", side="bottom")
+
+        self.lbl_status = ttk.Label(bottom_frame, text="", font=(FONT_FAMILY, 9, "bold"))
+        self.lbl_status.pack(side="left")
+
+        if self.on_cancel:
+            create_modern_button(bottom_frame, text="İptal / Vazgeç", variant="default", command=self.on_cancel).pack(side="right", padx=(6, 0))
+
+        btn_apply = create_modern_button(
+            bottom_frame,
+            text="✔ Dağıtımı Uygula ve Kaydet",
+            variant="success",
+            command=self.apply_schedule
+        )
+        btn_apply.pack(side="right")
 
         # Orta Bölüm: Sekmeli Görünüm (Önizleme Listesi & Adalet Raporu)
         notebook = ttk.Notebook(self)
@@ -184,7 +192,7 @@ class DistributionView(ttk.Frame):
         preview_table_frame.pack(fill="both", expand=True)
 
         cols = ("day", "loc", "slot", "teacher")
-        self.tree_preview = ttk.Treeview(preview_table_frame, columns=cols, show="headings")
+        self.tree_preview = ttk.Treeview(preview_table_frame, columns=cols, show="headings", height=7)
         self.tree_preview.heading("day", text="Gün")
         self.tree_preview.heading("loc", text="Nöbet Yeri")
         self.tree_preview.heading("slot", text="Slot")
@@ -204,29 +212,11 @@ class DistributionView(ttk.Frame):
         self.tab_report = ttk.Frame(notebook)
         notebook.add(self.tab_report, text="📊 Nöbet Adaleti ve İstatistikler")
 
-        self.report_text = tk.Text(self.tab_report, wrap="word", font=(FONT_FAMILY, 9), padx=15, pady=15)
+        self.report_text = tk.Text(self.tab_report, wrap="word", height=8, font=(FONT_FAMILY, 9), padx=15, pady=15)
         sb_rep = ttk.Scrollbar(self.tab_report, orient="vertical", command=self.report_text.yview)
         self.report_text.configure(yscrollcommand=sb_rep.set)
         self.report_text.pack(side="left", fill="both", expand=True)
         sb_rep.pack(side="right", fill="y")
-
-        # Alt Buton Alanı
-        bottom_frame = ttk.Frame(self, padding=(16, 8, 16, 10))
-        bottom_frame.pack(fill="x", side="bottom")
-
-        self.lbl_status = ttk.Label(bottom_frame, text="", font=(FONT_FAMILY, 9, "bold"))
-        self.lbl_status.pack(side="left")
-
-        if self.on_cancel:
-            create_modern_button(bottom_frame, text="İptal / Vazgeç", variant="default", command=self.on_cancel).pack(side="right", padx=(6, 0))
-
-        btn_apply = create_modern_button(
-            bottom_frame,
-            text="✔ Dağıtımı Uygula ve Kaydet",
-            variant="success",
-            command=self.apply_schedule
-        )
-        btn_apply.pack(side="right")
 
     def _enable_co_duty(self):
         self.assign_co_duty_var.set(True)
@@ -333,6 +323,8 @@ class DistributionView(ttk.Frame):
             self.report_text.insert(tk.END, f" • Aktif Öğretmen Sayısı   : {st.get('total_active_teachers', len(teachers_map))}\n")
             self.report_text.insert(tk.END, f" • Nöbete Uygun Öğretmen   : {st.get('eligible_teachers', len(teachers_map))}\n")
             self.report_text.insert(tk.END, f" • Toplam Nöbet Alanı/Slot : {st.get('total_slots', len(assignments))}\n")
+            if st.get('closed_slots', 0) > 0:
+                self.report_text.insert(tk.END, f" • Kapalı Nöbet Slotu      : {st.get('closed_slots', 0)} (Atlama kuralı uygulandı)\n")
             self.report_text.insert(tk.END, f" • Başarıyla Dağıtılan     : {st.get('filled_slots', 0)}\n")
             self.report_text.insert(tk.END, f" • Kalan Boş / Eksik Slot  : {st.get('unfilled_slots', 0)}\n")
             self.report_text.insert(tk.END, f" • Korunan Sabit Görevler  : {st.get('fixed_preserved', 0)}\n")
@@ -442,22 +434,13 @@ class FairnessSummaryDialog(tk.Toplevel):
     def __init__(self, parent: tk.Widget, report: Optional[DutyFairnessReport]):
         super().__init__(parent)
         self.title("⚖️ Nöbet Dağıtım Sonucu ve Adalet Karnesi")
-        self.geometry("760x640")
-        self.minsize(680, 540)
         self.transient(parent)
         self.report = report
-
-        self.update_idletasks()
-        try:
-            px = parent.winfo_rootx() + (parent.winfo_width() // 2) - 380
-            py = parent.winfo_rooty() + (parent.winfo_height() // 2) - 320
-            self.geometry(f"+{max(50, px)}+{max(30, py)}")
-        except Exception:
-            pass
 
         self.grab_set()
         self.configure(bg=COLOR_BG)
         self._build_ui()
+        fit_window_to_screen(self, 760, 620, min_w=600, min_h=460, parent=parent)
 
     def _build_ui(self):
         # 1. Üst Başlık Banner
@@ -555,23 +538,9 @@ class FairnessSummaryDialog(tk.Toplevel):
             tk.Label(box, text=m_title, font=(FONT_FAMILY, 8), fg="#64748B", bg="#FFFFFF").pack(anchor="w")
             tk.Label(box, text=m_val, font=(FONT_FAMILY, 11, "bold"), fg=m_col, bg="#FFFFFF").pack(anchor="w", pady=(2, 0))
 
-        # 4. Detaylı Açıklama ve Değerlendirme Rapor Alanı
-        report_frame = ttk.LabelFrame(content, text=" 📝 Adalet Değerlendirmesi ve Gerekçe Karnesi ", padding=8)
-        report_frame.pack(fill="both", expand=True, pady=(0, 10))
-
-        txt_box = tk.Text(report_frame, wrap="word", font=(FONT_FAMILY, 9), padx=10, pady=8, bg="#F8FAFC", relief="flat")
-        sb_txt = ttk.Scrollbar(report_frame, orient="vertical", command=txt_box.yview)
-        txt_box.configure(yscrollcommand=sb_txt.set)
-        txt_box.pack(side="left", fill="both", expand=True)
-        sb_txt.pack(side="right", fill="y")
-
-        self.generated_text_report = self._generate_report_text(fd, st)
-        txt_box.insert(tk.END, self.generated_text_report)
-        txt_box.configure(state="disabled")
-
-        # 5. Alt Butonlar
+        # 5. Alt Butonlar (Taşma halinde dahi altta sabit kalması için önce pack edilir)
         btn_bar = ttk.Frame(content)
-        btn_bar.pack(fill="x")
+        btn_bar.pack(fill="x", side="bottom", pady=(10, 0))
 
         self.lbl_copy_status = ttk.Label(btn_bar, text="", font=(FONT_FAMILY, 9), foreground=COLOR_SUCCESS)
         self.lbl_copy_status.pack(side="left")
@@ -588,6 +557,20 @@ class FairnessSummaryDialog(tk.Toplevel):
             text="📋 Raporu Panoya Kopyala",
             command=self._copy_to_clipboard
         ).pack(side="right")
+
+        # 4. Detaylı Açıklama ve Değerlendirme Rapor Alanı
+        report_frame = ttk.LabelFrame(content, text=" 📝 Adalet Değerlendirmesi ve Gerekçe Karnesi ", padding=8)
+        report_frame.pack(fill="both", expand=True)
+
+        txt_box = tk.Text(report_frame, wrap="word", height=10, font=(FONT_FAMILY, 9), padx=10, pady=8, bg="#F8FAFC", relief="flat")
+        sb_txt = ttk.Scrollbar(report_frame, orient="vertical", command=txt_box.yview)
+        txt_box.configure(yscrollcommand=sb_txt.set)
+        txt_box.pack(side="left", fill="both", expand=True)
+        sb_txt.pack(side="right", fill="y")
+
+        self.generated_text_report = self._generate_report_text(fd, st)
+        txt_box.insert(tk.END, self.generated_text_report)
+        txt_box.configure(state="disabled")
 
     def _generate_report_text(self, fd: dict, st: dict) -> str:
         lines = []
@@ -647,8 +630,6 @@ class DistributionDialog(tk.Toplevel):
     ):
         super().__init__(parent)
         self.title("Otomatik Nöbet Dağıtımı & Adalet Analizi")
-        self.geometry("980x720")
-        self.minsize(860, 600)
         self.transient(parent)
         self.view = DistributionView(
             self,
@@ -658,6 +639,7 @@ class DistributionDialog(tk.Toplevel):
             on_cancel=self.destroy
         )
         self.view.pack(fill="both", expand=True)
+        fit_window_to_screen(self, 980, 660, min_w=760, min_h=500, parent=parent)
 
     def __getattr__(self, name):
         if "view" in self.__dict__ and hasattr(self.view, name):

@@ -13,7 +13,7 @@ from core.database import Database
 from logic.feedback_service import FeedbackService, FeedbackData
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_PRIMARY_HOVER, COLOR_SUCCESS, COLOR_DANGER,
-    COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY, create_modern_button
+    COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY, create_modern_button, fit_window_to_screen
 )
 
 
@@ -24,13 +24,12 @@ class FeedbackDialog(ctk.CTkToplevel):
         self.school = self.db.get_school_info()
 
         self.title("💬 Geliştiriciye Geri Bildirim Gönder")
-        self.geometry("680x640")
-        self.minsize(600, 560)
         self.configure(fg_color=COLOR_BG)
         self.transient(parent.winfo_toplevel())
         self.grab_set()
 
         self._build_ui()
+        fit_window_to_screen(self, 680, 620, min_w=520, min_h=440, parent=parent)
 
     def _build_ui(self):
         # 1. Alt Sabit Bar
@@ -84,8 +83,8 @@ class FeedbackDialog(ctk.CTkToplevel):
         )
         card.pack(fill="both", expand=True, padx=18, pady=16)
 
-        inner = ctk.CTkFrame(card, fg_color="transparent")
-        inner.pack(fill="both", expand=True, padx=22, pady=18)
+        inner = ctk.CTkScrollableFrame(card, fg_color="transparent")
+        inner.pack(fill="both", expand=True, padx=14, pady=12)
 
         hdr_row = ctk.CTkFrame(inner, fg_color="transparent")
         hdr_row.pack(fill="x")
@@ -115,7 +114,7 @@ class FeedbackDialog(ctk.CTkToplevel):
             font=ctk.CTkFont(family=FONT_FAMILY, size=13),
             text_color="#475569",
             justify="left",
-            wraplength=580
+            wraplength=520
         ).pack(anchor="w", pady=(2, 12))
 
         sep = ctk.CTkFrame(inner, fg_color="#F1F5F9", height=1)

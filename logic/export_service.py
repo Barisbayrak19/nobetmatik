@@ -6,6 +6,7 @@ En üste tarih aralığı ve müdür imza bloğunun üstüne günün tarihi ekle
 import os
 import csv
 import datetime
+import calendar
 from pathlib import Path
 from typing import Dict, List, Any, Optional
 
@@ -64,6 +65,25 @@ def _register_pdf_fonts() -> bool:
             logger.warning(f"Arial font yüklenirken hata: {e}")
     return False
 
+TURKISH_MONTH_NAMES = {
+    1: "Ocak", 2: "Şubat", 3: "Mart", 4: "Nisan", 5: "Mayıs", 6: "Haziran",
+    7: "Temmuz", 8: "Ağustos", 9: "Eylül", 10: "Ekim", 11: "Kasım", 12: "Aralık"
+}
+
+def get_month_weeks(year: int, month: int) -> List[datetime.date]:
+    """
+    Verilen yıl ve aydaki iş günlerine (Pazartesi-Cuma) denk gelen tüm haftaların
+    Pazartesi tarihlerini sıralı liste olarak döndürür.
+    """
+    num_days = calendar.monthrange(year, month)[1]
+    mondays = set()
+    for day in range(1, num_days + 1):
+        dt = datetime.date(year, month, day)
+        if dt.weekday() < 5:  # Pazartesi - Cuma
+            monday = dt - datetime.timedelta(days=dt.weekday())
+            mondays.add(monday)
+    return sorted(list(mondays))
+
 class ExportService:
     def __init__(self, db: Database):
         self.db = db
@@ -74,7 +94,7 @@ class ExportService:
             return self.db.get_period_times()
         return PERIOD_TIMES
 
-    def _prepare_table_data(self, week_start: str) -> Dict[str, Any]:
+    def _prepare_table_data(self, week_start: str, approval_date: Optional[str] = None) -> Dict[str, Any]:
         school = self.db.get_school_info()
         days = self.db.get_days()
         locations = self.db.get_locations(active_only=True)
@@ -86,17 +106,23 @@ class ExportService:
             start_dt = datetime.date.fromisoformat(week_start)
             end_dt = start_dt + datetime.timedelta(days=4)
             date_range_str = f"{start_dt.strftime('%d.%m.%Y')} - {end_dt.strftime('%d.%m.%Y')}"
+            default_monday_str = start_dt.strftime("%d.%m.%Y")
         except Exception:
             date_range_str = week_start
+            default_monday_str = datetime.date.today().strftime("%d.%m.%Y")
 
-        today_str = datetime.date.today().strftime("%d.%m.%Y")
+        sign_date = approval_date.strip() if approval_date and approval_date.strip() else default_monday_str
+        today_str = sign_date
 
         # (day_id, loc_id) -> list of teacher names
+        closed_slots = self.db.get_closed_slots()
         table_matrix: Dict[str, Dict[str, List[str]]] = {}
         for d in days:
             table_matrix[d.id] = {loc.id: [] for loc in locations}
 
         for a in assignments:
+            if (a.day_id, a.location_id, a.slot_index) in closed_slots:
+                continue
             if a.day_id in table_matrix and a.location_id in table_matrix[a.day_id]:
                 if a.teacher_id and a.teacher_id in teachers:
                     t_name = teachers[a.teacher_id].name
@@ -109,12 +135,13 @@ class ExportService:
             "matrix": table_matrix,
             "week_start": week_start,
             "date_range_str": date_range_str,
-            "today_str": today_str
+            "today_str": today_str,
+            "approval_date_str": sign_date
         }
 
     # 1. EXCEL (.xlsx)
-    def export_excel(self, week_start: str, output_path: Path) -> Path:
-        data = self._prepare_table_data(week_start)
+    def export_excel(self, week_start: str, output_path: Path, approval_date: Optional[str] = None) -> Path:
+        data = self._prepare_table_data(week_start, approval_date=approval_date)
         school = data["school"]
         days = data["days"]
         locations = data["locations"]
@@ -230,8 +257,8 @@ class ExportService:
         return output_path
 
     # 2. WORD (.docx)
-    def export_word(self, week_start: str, output_path: Path) -> Path:
-        data = self._prepare_table_data(week_start)
+    def export_word(self, week_start: str, output_path: Path, approval_date: Optional[str] = None) -> Path:
+        data = self._prepare_table_data(week_start, approval_date=approval_date)
         school = data["school"]
         days = data["days"]
         locations = data["locations"]
@@ -329,9 +356,9 @@ class ExportService:
         return output_path
 
     # 3. PDF (.pdf)
-    def export_pdf(self, week_start: str, output_path: Path) -> Path:
+    def export_pdf(self, week_start: str, output_path: Path, approval_date: Optional[str] = None) -> Path:
         _register_pdf_fonts()
-        data = self._prepare_table_data(week_start)
+        data = self._prepare_table_data(week_start, approval_date=approval_date)
         school = data["school"]
         days = data["days"]
         locations = data["locations"]
@@ -467,8 +494,8 @@ class ExportService:
         return output_path
 
     # 4. HTML (.html)
-    def export_html(self, week_start: str, output_path: Path) -> Path:
-        data = self._prepare_table_data(week_start)
+    def export_html(self, week_start: str, output_path: Path, approval_date: Optional[str] = None) -> Path:
+        data = self._prepare_table_data(week_start, approval_date=approval_date)
         school = data["school"]
         days = data["days"]
         locations = data["locations"]
@@ -599,8 +626,8 @@ class ExportService:
         return output_path
 
     # 5. CSV (.csv)
-    def export_csv(self, week_start: str, output_path: Path) -> Path:
-        data = self._prepare_table_data(week_start)
+    def export_csv(self, week_start: str, output_path: Path, approval_date: Optional[str] = None) -> Path:
+        data = self._prepare_table_data(week_start, approval_date=approval_date)
         school = data["school"]
         days = data["days"]
         locations = data["locations"]
@@ -2185,8 +2212,13 @@ class ExportService:
             week_start = (d_dt - datetime.timedelta(days=d_dt.weekday())).isoformat()
             cur_day_id = day_map.get(day_name)
 
+            closed_slots = self.db.get_closed_slots()
             all_w_assigns = self.db.get_assignments_for_week(week_start)
-            cur_assigns = [a for a in all_w_assigns if a.day_id == cur_day_id and a.teacher_id]
+            cur_assigns = [
+                a for a in all_w_assigns
+                if a.day_id == cur_day_id and a.teacher_id
+                and (a.day_id, a.location_id, a.slot_index) not in closed_slots
+            ]
             cur_assigns.sort(key=lambda a: (getattr(loc_map.get(a.location_id), 'order_num', 99) if a.location_id in loc_map else 99, a.slot_index))
 
             att_records = self.db.get_attendance_records(date_str=iso_date)
@@ -2673,6 +2705,435 @@ class ExportService:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         wb.save(output_path)
         logger.info(f"Aylık KBS Nöbet Puantaj Excel çıktısı oluşturuldu: {output_path}")
+        return output_path
+
+    # -------------------------------------------------------------
+    # AYLIK ROTASYONLU NÖBET ÇİZELGELERİ
+    # -------------------------------------------------------------
+    def export_monthly_duty_schedule_pdf(self, year: int, month: int, output_path: Path, approval_date: Optional[str] = None) -> Path:
+        """
+        Aylık nöbet çizelgesini çok sayfalı kitapçık PDF olarak üretir (Her hafta 1 tam yatay A4 sayfa).
+        """
+        _register_pdf_fonts()
+        weeks = get_month_weeks(year, month)
+        if not weeks:
+            raise ValueError(f"{year}-{month} için geçerli çalışma haftası bulunamadı.")
+
+        school = self.db.get_school_info()
+        days = self.db.get_days()
+        locations = self.db.get_locations(active_only=True)
+        month_name = TURKISH_MONTH_NAMES.get(month, f"{month}. Ay")
+        default_approval_date = weeks[0].strftime("%d.%m.%Y")
+        today_str = approval_date.strip() if approval_date and approval_date.strip() else default_approval_date
+
+        doc = SimpleDocTemplate(
+            str(output_path),
+            pagesize=landscape(A4),
+            rightMargin=30,
+            leftMargin=30,
+            topMargin=25,
+            bottomMargin=25
+        )
+
+        font_family = "CustomArial" if _FONT_REGISTERED else "Helvetica"
+        font_bold = "CustomArial-Bold" if _FONT_REGISTERED else "Helvetica-Bold"
+
+        title_style = ParagraphStyle(
+            name="MonthlyPdfTitle",
+            fontName=font_bold,
+            fontSize=11,
+            alignment=1,
+            leading=14
+        )
+        subtitle_style = ParagraphStyle(
+            name="MonthlyPdfSubTitle",
+            fontName=font_bold,
+            fontSize=12,
+            alignment=1,
+            leading=15
+        )
+        week_style = ParagraphStyle(
+            name="MonthlyPdfWeekBanner",
+            fontName=font_bold,
+            fontSize=10.5,
+            alignment=1,
+            textColor=colors.HexColor("#1E40AF"),
+            leading=14
+        )
+        cell_style = ParagraphStyle(
+            name="MonthlyPdfCell",
+            fontName=font_family,
+            fontSize=8.5,
+            alignment=1,
+            leading=10.5
+        )
+        hdr_cell_style = ParagraphStyle(
+            name="MonthlyPdfHdrCell",
+            fontName=font_bold,
+            fontSize=9,
+            alignment=1,
+            leading=11
+        )
+        rules_style = ParagraphStyle(
+            name="MonthlyPdfRules",
+            fontName=font_family,
+            fontSize=7.5,
+            leading=9.5
+        )
+        rules_title_style = ParagraphStyle(
+            name="MonthlyPdfRulesTitle",
+            fontName=font_bold,
+            fontSize=8,
+            leading=10
+        )
+        sign_style = ParagraphStyle(
+            name="MonthlyPdfSign",
+            fontName=font_bold,
+            fontSize=9,
+            alignment=2,
+            leading=12
+        )
+
+        elements = []
+
+        for idx, w_date in enumerate(weeks, 1):
+            w_str = w_date.isoformat()
+            data = self._prepare_table_data(w_str, approval_date=today_str)
+            date_range_str = data["date_range_str"]
+            matrix = data["matrix"]
+
+            elements.append(Paragraph(f"T.C.<br/>{school.district.upper()} KAYMAKAMLIĞI<br/>{school.name} Müdürlüğü", title_style))
+            elements.append(Spacer(1, 4))
+            elements.append(Paragraph(f"{month_name.upper()} {year} AYI NÖBET ÇİZELGESİ ({school.academic_year})", subtitle_style))
+            elements.append(Spacer(1, 2))
+            elements.append(Paragraph(f"<b>{idx}. HAFTA ({date_range_str})</b>", week_style))
+            elements.append(Spacer(1, 6))
+
+            table_data = []
+            header_row = [Paragraph("<b>Nöbet Yerleri -></b>", hdr_cell_style)]
+            for loc in locations:
+                header_row.append(Paragraph(f"<b>{loc.name}</b>", hdr_cell_style))
+            table_data.append(header_row)
+
+            for d in days:
+                row = [Paragraph(f"<b>{d.name}</b>", hdr_cell_style)]
+                for loc in locations:
+                    t_list = matrix[d.id].get(loc.id, [])
+                    cell_text = "<br/>".join(t_list) if t_list else "-"
+                    row.append(Paragraph(cell_text, cell_style))
+                table_data.append(row)
+
+            col_w = 780 / (len(locations) + 1)
+            col_widths = [col_w] * (len(locations) + 1)
+            pdf_table = Table(table_data, colWidths=col_widths, repeatRows=1)
+            pdf_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#E2E8F0")),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('INNERGRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#94A3B8")),
+                ('BOX', (0, 0), (-1, -1), 1, colors.HexColor("#1E293B")),
+                ('TOPPADDING', (0, 0), (-1, -1), 4),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+            ]))
+            elements.append(pdf_table)
+            elements.append(Spacer(1, 6))
+
+            if school.duty_rules:
+                elements.append(Paragraph("<b>NÖBETÇİ ÖĞRETMENLERİN GÖREVLERİ</b>", rules_title_style))
+                elements.append(Spacer(1, 2))
+                for r_line in school.duty_rules.split("\n"):
+                    if r_line.strip():
+                        elements.append(Paragraph(r_line.strip(), rules_style))
+
+            elements.append(Spacer(1, 4))
+            elements.append(Paragraph(f"{today_str}<br/>{school.principal_name}<br/>Okul Müdürü", sign_style))
+
+            if idx < len(weeks):
+                elements.append(PageBreak())
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        doc.build(elements)
+        logger.info(f"Aylık Nöbet Kitapçığı PDF çıktısı oluşturuldu: {output_path}")
+        return output_path
+
+    def export_compact_monthly_duty_schedule_pdf(self, year: int, month: int, output_path: Path, approval_date: Optional[str] = None) -> Path:
+        """
+        Aylık nöbet çizelgesini tek sayfada 4 veya 5 hafta alt alta kompakt formatta üretir.
+        """
+        _register_pdf_fonts()
+        weeks = get_month_weeks(year, month)
+        if not weeks:
+            raise ValueError(f"{year}-{month} için geçerli çalışma haftası bulunamadı.")
+
+        school = self.db.get_school_info()
+        days = self.db.get_days()
+        locations = self.db.get_locations(active_only=True)
+        month_name = TURKISH_MONTH_NAMES.get(month, f"{month}. Ay")
+        default_approval_date = weeks[0].strftime("%d.%m.%Y")
+        today_str = approval_date.strip() if approval_date and approval_date.strip() else default_approval_date
+        num_weeks = len(weeks)
+
+        doc = SimpleDocTemplate(
+            str(output_path),
+            pagesize=landscape(A4),
+            rightMargin=20,
+            leftMargin=20,
+            topMargin=16,
+            bottomMargin=16
+        )
+
+        font_family = "CustomArial" if _FONT_REGISTERED else "Helvetica"
+        font_bold = "CustomArial-Bold" if _FONT_REGISTERED else "Helvetica-Bold"
+
+        f_hdr = 7.5 if num_weeks <= 4 else 7.0
+        f_cell = 7.0 if num_weeks <= 4 else 6.5
+        lead_cell = 8.0 if num_weeks <= 4 else 7.5
+        pad_tb = 2.0 if num_weeks <= 4 else 1.2
+        spacer_h = 4 if num_weeks <= 4 else 2
+
+        title_style = ParagraphStyle(name="CompPdfT", fontName=font_bold, fontSize=10, alignment=1, leading=12)
+        sub_style = ParagraphStyle(name="CompPdfS", fontName=font_bold, fontSize=9, alignment=1, textColor=colors.HexColor("#1E3A8A"), leading=11)
+        sign_style = ParagraphStyle(name="CompPdfSign", fontName=font_bold, fontSize=7.5, alignment=2, leading=9)
+        week_hdr_style = ParagraphStyle(name="CompPdfWH", fontName=font_bold, fontSize=7.5, alignment=0, textColor=colors.white, leading=9)
+        tbl_hdr_style = ParagraphStyle(name="CompPdfTH", fontName=font_bold, fontSize=f_hdr, alignment=1, leading=f_hdr + 1)
+        tbl_cell_style = ParagraphStyle(name="CompPdfTC", fontName=font_family, fontSize=f_cell, alignment=1, leading=lead_cell)
+
+        elements = []
+        elements.append(Paragraph(f"T.C. {school.district.upper()} KAYMAKAMLIĞI — {school.name} MÜDÜRLÜĞÜ", title_style))
+        elements.append(Paragraph(f"{month_name.upper()} {year} AYI TOPLU NÖBET ÇİZELGESİ (TÜM HAFTALAR) - {school.academic_year}", sub_style))
+        elements.append(Spacer(1, 4))
+
+        for idx, w_date in enumerate(weeks, 1):
+            w_str = w_date.isoformat()
+            data = self._prepare_table_data(w_str, approval_date=today_str)
+            date_range_str = data["date_range_str"]
+            matrix = data["matrix"]
+
+            w_banner = Table(
+                [[Paragraph(f"<b>  {idx}. HAFTA: {date_range_str}</b>", week_hdr_style)]],
+                colWidths=[790],
+                rowHeights=[13]
+            )
+            w_banner.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#1E40AF')),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 1),
+                ('TOPPADDING', (0, 0), (-1, -1), 1),
+            ]))
+            elements.append(w_banner)
+
+            table_data = [[Paragraph("<b>Gün</b>", tbl_hdr_style)] + [Paragraph(f"<b>{loc.name}</b>", tbl_hdr_style) for loc in locations]]
+            for d in days:
+                row = [Paragraph(f"<b>{d.name}</b>", tbl_hdr_style)]
+                for loc in locations:
+                    t_list = matrix[d.id].get(loc.id, [])
+                    cell_text = ", ".join(t_list) if t_list else "-"
+                    row.append(Paragraph(cell_text, tbl_cell_style))
+                table_data.append(row)
+
+            day_col_w = 72
+            loc_col_w = (790 - day_col_w) / len(locations) if locations else 120
+            col_widths = [day_col_w] + [loc_col_w] * len(locations)
+            pdf_table = Table(table_data, colWidths=col_widths)
+            pdf_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#F1F5F9')),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('INNERGRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#CBD5E1')),
+                ('BOX', (0, 0), (-1, -1), 0.8, colors.HexColor('#94A3B8')),
+                ('TOPPADDING', (0, 0), (-1, -1), pad_tb),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), pad_tb),
+            ]))
+            elements.append(pdf_table)
+            if idx < num_weeks:
+                elements.append(Spacer(1, spacer_h))
+
+        elements.append(Spacer(1, 4))
+        elements.append(Paragraph(f"{today_str} — {school.principal_name} (Okul Müdürü)", sign_style))
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        doc.build(elements)
+        logger.info(f"Kompakt Aylık Nöbet Çizelgesi PDF çıktısı oluşturuldu: {output_path}")
+        return output_path
+
+    def export_monthly_duty_schedule_excel(self, year: int, month: int, output_path: Path, approval_date: Optional[str] = None) -> Path:
+        """
+        Aylık nöbet çizelgesini Excel (.xlsx) formatında üretir.
+        Genel sayfada tüm haftalar alt alta yer alır, ayrıca her hafta için ayrı çalışma sayfası eklenir.
+        """
+        weeks = get_month_weeks(year, month)
+        if not weeks:
+            raise ValueError(f"{year}-{month} için geçerli çalışma haftası bulunamadı.")
+
+        school = self.db.get_school_info()
+        days = self.db.get_days()
+        locations = self.db.get_locations(active_only=True)
+        month_name = TURKISH_MONTH_NAMES.get(month, f"{month}. Ay")
+        default_approval_date = weeks[0].strftime("%d.%m.%Y")
+        today_str = approval_date.strip() if approval_date and approval_date.strip() else default_approval_date
+
+        wb = openpyxl.Workbook()
+        ws_all = wb.active
+        ws_all.title = f"Aylık Genel ({month_name})"
+
+        header_font = Font(name="Calibri", size=13, bold=True, color="1E3A8A")
+        sub_font = Font(name="Calibri", size=11, bold=True, color="1E293B")
+        week_banner_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+        week_banner_fill = PatternFill(start_color="1E40AF", end_color="1E40AF", fill_type="solid")
+
+        tbl_hdr_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+        tbl_hdr_fill = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
+        day_fill = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
+        cell_font = Font(name="Calibri", size=9.5)
+        thin_border = Border(
+            left=Side(style='thin', color='CBD5E1'),
+            right=Side(style='thin', color='CBD5E1'),
+            top=Side(style='thin', color='CBD5E1'),
+            bottom=Side(style='thin', color='CBD5E1')
+        )
+
+        col_count = len(locations) + 1
+
+        # Üst Başlık
+        ws_all.merge_cells(start_row=1, start_column=1, end_row=1, end_column=col_count)
+        ws_all.cell(row=1, column=1, value=f"T.C. {school.district.upper()} KAYMAKAMLIĞI — {school.name} MÜDÜRLÜĞÜ").alignment = Alignment(horizontal="center", vertical="center")
+        ws_all.cell(row=1, column=1).font = sub_font
+
+        ws_all.merge_cells(start_row=2, start_column=1, end_row=2, end_column=col_count)
+        ws_all.cell(row=2, column=1, value=f"{month_name.upper()} {year} AYI TOPLU NÖBET ÇİZELGESİ ({school.academic_year})").alignment = Alignment(horizontal="center", vertical="center")
+        ws_all.cell(row=2, column=1).font = header_font
+
+        cur_row = 4
+        for idx, w_date in enumerate(weeks, 1):
+            w_str = w_date.isoformat()
+            data = self._prepare_table_data(w_str, approval_date=today_str)
+            date_range_str = data["date_range_str"]
+            matrix = data["matrix"]
+
+            # Hafta Başlık Şeridi
+            ws_all.merge_cells(start_row=cur_row, start_column=1, end_row=cur_row, end_column=col_count)
+            w_cell = ws_all.cell(row=cur_row, column=1, value=f"  {idx}. HAFTA: {date_range_str}")
+            w_cell.font = week_banner_font
+            w_cell.fill = week_banner_fill
+            w_cell.alignment = Alignment(horizontal="left", vertical="center")
+            ws_all.row_dimensions[cur_row].height = 22
+            cur_row += 1
+
+            # Sütun Başlıkları
+            ws_all.cell(row=cur_row, column=1, value="Gün / Nöbet Yeri").font = tbl_hdr_font
+            ws_all.cell(row=cur_row, column=1).fill = tbl_hdr_fill
+            ws_all.cell(row=cur_row, column=1).alignment = Alignment(horizontal="center", vertical="center")
+            ws_all.cell(row=cur_row, column=1).border = thin_border
+
+            for c_idx, loc in enumerate(locations, start=2):
+                c = ws_all.cell(row=cur_row, column=c_idx, value=loc.name)
+                c.font = tbl_hdr_font
+                c.fill = tbl_hdr_fill
+                c.alignment = Alignment(horizontal="center", vertical="center")
+                c.border = thin_border
+            ws_all.row_dimensions[cur_row].height = 20
+            cur_row += 1
+
+            # Gün satırları
+            for d in days:
+                day_cell = ws_all.cell(row=cur_row, column=1, value=d.name)
+                day_cell.font = tbl_hdr_font
+                day_cell.fill = day_fill
+                day_cell.alignment = Alignment(horizontal="center", vertical="center")
+                day_cell.border = thin_border
+
+                for c_idx, loc in enumerate(locations, start=2):
+                    t_list = matrix[d.id].get(loc.id, [])
+                    cell_val = "\n".join(t_list) if t_list else "-"
+                    c = ws_all.cell(row=cur_row, column=c_idx, value=cell_val)
+                    c.font = cell_font
+                    c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                    c.border = thin_border
+                ws_all.row_dimensions[cur_row].height = 22
+                cur_row += 1
+
+            cur_row += 1
+
+        # İmza
+        cur_row += 1
+        ws_all.cell(row=cur_row, column=col_count, value=f"{today_str}\n{school.principal_name}\nOkul Müdürü").alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        ws_all.cell(row=cur_row, column=col_count).font = sub_font
+
+        for col in ws_all.columns:
+            max_len = max(len(str(cell.value or '')) for cell in col)
+            col_letter = get_column_letter(col[0].column)
+            ws_all.column_dimensions[col_letter].width = max(max_len + 4, 16)
+
+        # Haftalık ayrı sayfalar
+        for idx, w_date in enumerate(weeks, 1):
+            w_str = w_date.isoformat()
+            data = self._prepare_table_data(w_str, approval_date=today_str)
+            date_range_str = data["date_range_str"]
+            matrix = data["matrix"]
+
+            sheet_title = f"{idx}. Hafta ({w_date.strftime('%d.%m')})"
+            ws_w = wb.create_sheet(title=sheet_title)
+
+            ws_w.merge_cells(start_row=1, start_column=1, end_row=1, end_column=col_count)
+            ws_w.cell(row=1, column=1, value="T.C.").alignment = Alignment(horizontal="center")
+            ws_w.cell(row=1, column=1).font = sub_font
+
+            ws_w.merge_cells(start_row=2, start_column=1, end_row=2, end_column=col_count)
+            ws_w.cell(row=2, column=1, value=f"{school.district.upper()} KAYMAKAMLIĞI").alignment = Alignment(horizontal="center")
+            ws_w.cell(row=2, column=1).font = sub_font
+
+            ws_w.merge_cells(start_row=3, start_column=1, end_row=3, end_column=col_count)
+            ws_w.cell(row=3, column=1, value=f"{school.name} Müdürlüğü").alignment = Alignment(horizontal="center")
+            ws_w.cell(row=3, column=1).font = header_font
+
+            ws_w.merge_cells(start_row=4, start_column=1, end_row=4, end_column=col_count)
+            ws_w.cell(row=4, column=1, value=f"HAFTALIK NÖBET ÇİZELGESİ ({idx}. HAFTA: {date_range_str})").alignment = Alignment(horizontal="center")
+            ws_w.cell(row=4, column=1).font = sub_font
+
+            r = 6
+            ws_w.cell(row=r, column=1, value="Nöbet Yerleri ->").font = tbl_hdr_font
+            ws_w.cell(row=r, column=1).fill = tbl_hdr_fill
+            ws_w.cell(row=r, column=1).alignment = Alignment(horizontal="center", vertical="center")
+            ws_w.cell(row=r, column=1).border = thin_border
+
+            for c_idx, loc in enumerate(locations, start=2):
+                c = ws_w.cell(row=r, column=c_idx, value=loc.name)
+                c.font = tbl_hdr_font
+                c.fill = tbl_hdr_fill
+                c.alignment = Alignment(horizontal="center", vertical="center")
+                c.border = thin_border
+            ws_w.row_dimensions[r].height = 24
+            r += 1
+
+            for d in days:
+                day_cell = ws_w.cell(row=r, column=1, value=d.name)
+                day_cell.font = tbl_hdr_font
+                day_cell.fill = day_fill
+                day_cell.alignment = Alignment(horizontal="center", vertical="center")
+                day_cell.border = thin_border
+
+                for c_idx, loc in enumerate(locations, start=2):
+                    t_list = matrix[d.id].get(loc.id, [])
+                    cell_val = "\n".join(t_list) if t_list else "-"
+                    c = ws_w.cell(row=r, column=c_idx, value=cell_val)
+                    c.font = cell_font
+                    c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                    c.border = thin_border
+                ws_w.row_dimensions[r].height = 24
+                r += 1
+
+            r += 2
+            ws_w.cell(row=r, column=col_count, value=f"{today_str}\n{school.principal_name}\nOkul Müdürü").alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            ws_w.cell(row=r, column=col_count).font = sub_font
+
+            for col in ws_w.columns:
+                max_len = max(len(str(cell.value or '')) for cell in col)
+                col_letter = get_column_letter(col[0].column)
+                ws_w.column_dimensions[col_letter].width = max(max_len + 4, 16)
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        wb.save(output_path)
+        logger.info(f"Aylık Nöbet Çizelgesi Excel çıktısı oluşturuldu: {output_path}")
         return output_path
 
 

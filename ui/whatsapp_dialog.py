@@ -14,7 +14,7 @@ from core.database import Database
 from core.models import Teacher, Location, Assignment
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_SUCCESS,
-    COLOR_BORDER, COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY
+    COLOR_BORDER, COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY, fit_window_to_screen
 )
 
 class WhatsAppNotifyDialog(ctk.CTkToplevel):
@@ -33,12 +33,11 @@ class WhatsAppNotifyDialog(ctk.CTkToplevel):
         self.tasks = tasks # [{"period": 3, "class": "9-A", "subject": "MAT", "duty_teacher": "Ahmet Y.", "absent_teacher": "Mehmet D.", "phone": "5551234567"}]
 
         self.title("📱 WhatsApp Görevlendirme Bildirimi")
-        self.geometry("780x620")
-        self.minsize(680, 500)
         self.transient(parent)
         self.grab_set()
 
         self._build_ui()
+        fit_window_to_screen(self, 780, 600, min_w=620, min_h=460, parent=parent)
 
     def _build_ui(self):
         # 1. Başlık Barı (WhatsApp Yeşili Temalı)
@@ -85,13 +84,13 @@ class WhatsAppNotifyDialog(ctk.CTkToplevel):
 
         # --- SEKME 1: Okul Grubu Toplu Özeti ---
         group_text = self._generate_group_message()
-        
+
+        bar_group = ctk.CTkFrame(tab_group, fg_color="transparent")
+        bar_group.pack(fill="x", side="bottom", padx=10, pady=(0, 10))
+
         self.txt_group = ctk.CTkTextbox(tab_group, font=(FONT_FAMILY, 10), wrap="word")
         self.txt_group.pack(fill="both", expand=True, padx=10, pady=(10, 10))
         self.txt_group.insert("1.0", group_text)
-
-        bar_group = ctk.CTkFrame(tab_group, fg_color="transparent")
-        bar_group.pack(fill="x", padx=10, pady=(0, 10))
 
         btn_copy_grp = ctk.CTkButton(
             bar_group,
@@ -140,11 +139,11 @@ class WhatsAppNotifyDialog(ctk.CTkToplevel):
         self.ent_phone.pack(side="left")
 
         # Bireysel Mesaj Alanı
+        bar_single = ctk.CTkFrame(tab_single, fg_color="transparent")
+        bar_single.pack(fill="x", side="bottom", padx=10, pady=(0, 10))
+
         self.txt_single = ctk.CTkTextbox(tab_single, font=(FONT_FAMILY, 10), wrap="word")
         self.txt_single.pack(fill="both", expand=True, padx=10, pady=(0, 10))
-
-        bar_single = ctk.CTkFrame(tab_single, fg_color="transparent")
-        bar_single.pack(fill="x", padx=10, pady=(0, 10))
 
         btn_copy_single = ctk.CTkButton(
             bar_single,
@@ -314,12 +313,11 @@ class WhatsAppDutyNoticeDialog(ctk.CTkToplevel):
         self.assignments = self.db.get_assignments_for_week(self.week_start)
 
         self.title("📱 Haftalık Nöbet WhatsApp Bildirim Merkezi")
-        self.geometry("820x640")
-        self.minsize(700, 520)
         self.transient(parent)
         self.grab_set()
 
         self._build_ui()
+        fit_window_to_screen(self, 820, 620, min_w=640, min_h=480, parent=parent)
 
     def _build_ui(self):
         # 1. Başlık Barı
@@ -394,11 +392,11 @@ class WhatsAppDutyNoticeDialog(ctk.CTkToplevel):
         btn_save_phone.pack(side="left")
 
         # Mesaj Alanı
+        bar_single = ctk.CTkFrame(tab_single, fg_color="transparent")
+        bar_single.pack(fill="x", side="bottom", padx=10, pady=(0, 10))
+
         self.txt_single = ctk.CTkTextbox(tab_single, font=(FONT_FAMILY, 10), wrap="word")
         self.txt_single.pack(fill="both", expand=True, padx=10, pady=(8, 10))
-
-        bar_single = ctk.CTkFrame(tab_single, fg_color="transparent")
-        bar_single.pack(fill="x", padx=10, pady=(0, 10))
 
         btn_copy_single = ctk.CTkButton(
             bar_single,
@@ -423,12 +421,12 @@ class WhatsAppDutyNoticeDialog(ctk.CTkToplevel):
 
         # --- SEKME 2: Okul Grubu Haftalık Çizelge ---
         group_text = self._generate_group_weekly_message()
+        bar_group = ctk.CTkFrame(tab_group, fg_color="transparent")
+        bar_group.pack(fill="x", side="bottom", padx=10, pady=(0, 10))
+
         self.txt_group = ctk.CTkTextbox(tab_group, font=(FONT_FAMILY, 10), wrap="word")
         self.txt_group.pack(fill="both", expand=True, padx=10, pady=(10, 10))
         self.txt_group.insert("1.0", group_text)
-
-        bar_group = ctk.CTkFrame(tab_group, fg_color="transparent")
-        bar_group.pack(fill="x", padx=10, pady=(0, 10))
 
         btn_copy_grp = ctk.CTkButton(
             bar_group,

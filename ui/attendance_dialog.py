@@ -19,7 +19,8 @@ from logic.substitution_service import SubstitutionService, is_same_branch
 from core.logger import logger
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_SECONDARY, COLOR_SUCCESS,
-    COLOR_DANGER, COLOR_BORDER, COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY
+    COLOR_DANGER, COLOR_BORDER, COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY,
+    fit_window_to_screen
 )
 
 class AttendanceRecordEditModal(tk.Toplevel):
@@ -191,8 +192,6 @@ class AttendanceDialog(tk.Toplevel):
     def __init__(self, parent: tk.Widget, db: Database):
         super().__init__(parent)
         self.title("Personel Devam-Devamsızlık Takip Çizelgesi")
-        self.geometry("1160x700")
-        self.minsize(980, 580)
         self.configure(bg=COLOR_BG)
 
         self.db = db
@@ -349,16 +348,16 @@ class AttendanceDialog(tk.Toplevel):
         self.tree.heading("notes", text="Açıklama / İkame Notu", anchor="w")
         self.tree.heading("created", text="İşlem Zamanı", anchor="center")
 
-        self.tree.column("date", width=85, anchor="center")
-        self.tree.column("teacher", width=160, anchor="w")
-        self.tree.column("branch", width=115, anchor="center")
-        self.tree.column("status", width=90, anchor="center")
-        self.tree.column("periods", width=80, anchor="center")
-        self.tree.column("lessons", width=150, anchor="w")
-        self.tree.column("ek_ders", width=180, anchor="center")
-        self.tree.column("slip", width=110, anchor="center")
-        self.tree.column("notes", width=160, anchor="w")
-        self.tree.column("created", width=105, anchor="center")
+        self.tree.column("date", width=78, anchor="center")
+        self.tree.column("teacher", width=135, anchor="w")
+        self.tree.column("branch", width=95, anchor="center")
+        self.tree.column("status", width=80, anchor="center")
+        self.tree.column("periods", width=70, anchor="center")
+        self.tree.column("lessons", width=120, anchor="w")
+        self.tree.column("ek_ders", width=140, anchor="center")
+        self.tree.column("slip", width=95, anchor="center")
+        self.tree.column("notes", width=125, anchor="w")
+        self.tree.column("created", width=92, anchor="center")
 
         self.tree.tag_configure("has_ek_ders", background="#F0FDF4")
         self.tree.tag_configure("has_supervision", background="#F8FAFC")
@@ -372,6 +371,7 @@ class AttendanceDialog(tk.Toplevel):
         self.tree.pack(fill="both", expand=True)
 
         self.tree.bind("<Double-1>", lambda e: self.open_slip())
+        fit_window_to_screen(self, 1120, 660, min_w=820, min_h=480, parent=self.master)
 
         # 5. Alt İstatistik ve Kapatma Çubuğu
         bottom_bar = tk.Frame(self, bg=COLOR_BG, height=45)

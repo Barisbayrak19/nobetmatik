@@ -18,7 +18,7 @@ from core.config import EXPORTS_DIR
 from core.logger import logger
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_SUCCESS, COLOR_BORDER,
-    COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY
+    COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY, fit_window_to_screen
 )
 
 class TimetableExportDialog(tk.Toplevel):
@@ -28,13 +28,12 @@ class TimetableExportDialog(tk.Toplevel):
         self.export_service = ExportService(self.db)
 
         self.title("📚 Haftalık Ders Programı Çıktı ve Rapor Merkezi")
-        self.geometry("860x650")
-        self.minsize(780, 560)
         self.configure(bg=COLOR_BG)
         self.transient(parent)
         self.grab_set()
 
         self._build_ui(default_tab)
+        fit_window_to_screen(self, 860, 620, min_w=680, min_h=480, parent=parent)
 
     def _build_ui(self, default_tab: int):
         # 1. Başlık Barı (Modern Header)

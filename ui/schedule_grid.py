@@ -300,7 +300,8 @@ class CellWidget(ctk.CTkFrame):
         location: Location,
         slot_index: int,
         grid_controller: "ScheduleGrid",
-        is_today: bool = False
+        is_today: bool = False,
+        is_closed: bool = False
     ):
         self.assignment = assignment
         self.teacher = teacher
@@ -309,6 +310,7 @@ class CellWidget(ctk.CTkFrame):
         self.slot_index = slot_index
         self.controller = grid_controller
         self.is_today = is_today
+        self.is_closed = is_closed
         self.is_selected = False
         self._is_dragging = False
         self._press_x_root = 0
@@ -316,14 +318,13 @@ class CellWidget(ctk.CTkFrame):
 
         card_bg = self._default_bg()
         border_col = self._default_border()
-        bw = max(2, theme.GRID_BORDER_WIDTH) if self.is_today else theme.GRID_BORDER_WIDTH
+        bw = max(2, theme.GRID_BORDER_WIDTH) if (self.is_today and not self.is_closed) else theme.GRID_BORDER_WIDTH
         super().__init__(
             parent,
             corner_radius=theme.GRID_CELL_RADIUS,
             border_width=bw,
             border_color=border_col,
-            fg_color=card_bg,
-            overwrite_preferred_drawing_method="circle_shapes"
+            fg_color=card_bg
         )
 
         self._build_ui()
@@ -332,21 +333,25 @@ class CellWidget(ctk.CTkFrame):
         self.popover = self.tooltip
 
     def _default_bg(self) -> str:
+        if getattr(self, "is_closed", False):
+            return "#E2E8F0"
         if self.assignment.fixed:
             return COLOR_FIXED
         elif self.teacher:
             if getattr(self, "is_today", False):
-                return "#F2FCF6"  # Çok açık neon yeşil pastel zemin (%20 transparan hissi)
+                return "#ECFDF5"  # Belirgin ferah nane zemin
             return COLOR_CARD
         if getattr(self, "is_today", False):
-            return "#F4FCF7"
+            return "#F0FDF4"
         return COLOR_CELL_EMPTY
 
     def _default_border(self) -> str:
+        if getattr(self, "is_closed", False):
+            return "#94A3B8"
         if self.assignment.fixed:
             return COLOR_FIXED_BORDER
         if getattr(self, "is_today", False):
-            return "#34D399"  # Açık canlı neon zümrüt sınırı
+            return "#059669"  # Canlı ve net zümrüt sınırı
         return theme.GRID_BORDER_COLOR
 
     def configure(self, **kwargs):
@@ -379,25 +384,31 @@ class CellWidget(ctk.CTkFrame):
                 border_color=theme.COLOR_CELL_SELECTED_BORDER,
                 border_width=2
             )
+            if hasattr(self, "empty_card") and not self.teacher:
+                self.empty_card.configure(fg_color="#DBEAFE", border_color="#2563EB")
         else:
             bg_col = self._default_bg()
             border_col = self._default_border()
-            bw = max(2, theme.GRID_BORDER_WIDTH) if getattr(self, "is_today", False) else theme.GRID_BORDER_WIDTH
+            bw = max(2, theme.GRID_BORDER_WIDTH) if (getattr(self, "is_today", False) and not getattr(self, "is_closed", False)) else theme.GRID_BORDER_WIDTH
             self.configure(
                 fg_color=bg_col,
                 border_color=border_col,
                 border_width=bw
             )
+            if hasattr(self, "empty_card") and not self.teacher:
+                self.empty_card.configure(fg_color="#F8FAFC", border_color="#CBD5E1")
+            if hasattr(self, "closed_card") and getattr(self, "is_closed", False):
+                self.closed_card.configure(fg_color="#E2E8F0", border_color="#CBD5E1")
 
     def _build_ui(self):
         bg_color = self._default_bg()
         border_col = self._default_border()
-        bw = max(2, theme.GRID_BORDER_WIDTH) if getattr(self, "is_today", False) else theme.GRID_BORDER_WIDTH
+        bw = max(2, theme.GRID_BORDER_WIDTH) if (getattr(self, "is_today", False) and not getattr(self, "is_closed", False)) else theme.GRID_BORDER_WIDTH
         self.configure(fg_color=bg_color, border_color=border_col, border_width=bw)
 
         self.btn_info = None
 
-        if self.assignment.fixed:
+        if self.assignment.fixed and not getattr(self, "is_closed", False):
             # Üst Küçük Rozet (Sadece Sabit Kilitliyse göster - ferah aralıklarla)
             self.top_bar = ctk.CTkFrame(self, fg_color="transparent")
             self.top_bar.pack(fill="x", padx=6, pady=(3, 1))
@@ -422,7 +433,40 @@ class CellWidget(ctk.CTkFrame):
         self.center_box = ctk.CTkFrame(self, fg_color="transparent")
         self.center_box.pack(expand=True, fill="both", padx=4, pady=(2, 2))
 
-        if self.teacher:
+        if getattr(self, "is_closed", False):
+            # Kapalı Gün + Nöbet Yeri Slotu
+            self.closed_card = ctk.CTkFrame(
+                self.center_box,
+                fg_color="#E2E8F0",
+                border_width=1,
+                border_color="#CBD5E1",
+                corner_radius=theme.GRID_CELL_RADIUS,
+                cursor="hand2"
+            )
+            self.closed_card.pack(expand=True, fill="both", padx=6, pady=8)
+
+            closed_inner = ctk.CTkFrame(self.closed_card, fg_color="transparent")
+            closed_inner.pack(expand=True)
+
+            self.lbl_closed = ctk.CTkLabel(
+                closed_inner,
+                text="🚫 Kapalı",
+                font=ctk.CTkFont(family=theme.FONT_FAMILY, size=max(12, theme.FONT_SIZE_TEACHER - 1), weight="bold"),
+                text_color="#475569",
+                cursor="hand2"
+            )
+            self.lbl_closed.pack(pady=(2, 1))
+
+            self.lbl_closed_sub = ctk.CTkLabel(
+                closed_inner,
+                text=f"Her {self.day.name} kapalı",
+                font=ctk.CTkFont(family=theme.FONT_FAMILY, size=max(9, theme.FONT_SIZE_SMALL), weight="normal"),
+                text_color="#64748B",
+                cursor="hand2"
+            )
+            self.lbl_closed_sub.pack()
+
+        elif self.teacher:
             # 1. Satır: İsim (2 satıra sarkan uzun isimlerin hizayı bozmaması için sabit min-h kutusu)
             name_text = to_title_case(self.teacher.name)
             self.name_container = ctk.CTkFrame(self.center_box, fg_color="transparent", height=38)
@@ -433,14 +477,14 @@ class CellWidget(ctk.CTkFrame):
                 self.name_container,
                 text=name_text,
                 font=ctk.CTkFont(family=theme.FONT_FAMILY, size=theme.FONT_SIZE_TEACHER, weight=theme.FONT_WEIGHT_TEACHER),
-                text_color="#1D1D1F",
+                text_color="#0F172A",
                 wraplength=135,
                 justify="center",
                 cursor="hand2"
             )
             self.lbl_name.pack(expand=True, fill="both")
 
-            # 2. Satır: Branş Bilgisi (1 kademe daha küçük text-xs slate-500, kırpma yok, wrap destekli)
+            # 2. Satır: Branş Bilgisi (Yüksek kontrastlı Slate-500)
             branch_raw = self.teacher.branch if self.teacher.branch else ""
             branch_disp = format_branch_display(branch_raw)
             if branch_disp:
@@ -448,26 +492,26 @@ class CellWidget(ctk.CTkFrame):
                     self.center_box,
                     text=branch_disp,
                     font=ctk.CTkFont(family=theme.FONT_FAMILY, size=max(10, theme.FONT_SIZE_SECONDARY - 1), weight="normal"),
-                    text_color="#86868B",
+                    text_color="#64748B",
                     wraplength=135,
                     justify="center",
                     cursor="hand2"
                 )
                 self.lbl_branch.pack(fill="x", pady=(0, 2))
 
-            # 3. Satır: Boş Ders Rozeti (Nötr, sade bilgilendirme stili: bg-slate-100 text-slate-600)
+            # 3. Satır: Boş Ders Rozeti (Yüksek kontrastlı Slate-100 zemin ve net çerçeve)
             free_periods = self.controller.get_teacher_free_periods(self.teacher.id, self.day.name)
             if free_periods:
                 free_str = ", ".join(map(str, free_periods))
                 badge_text = f"Boş: {free_str}. Ders"
-                badge_bg = "#F5F5F7"
-                badge_fg = "#6E6E73"
-                badge_border = "#E5E5EA"
+                badge_bg = "#F1F5F9"
+                badge_fg = "#1E293B"
+                badge_border = "#CBD5E1"
             else:
                 badge_text = "Tüm saatler dolu"
-                badge_bg = "#FBFBFD"
-                badge_fg = "#86868B"
-                badge_border = "#E5E5EA"
+                badge_bg = "#F8FAFC"
+                badge_fg = "#64748B"
+                badge_border = "#CBD5E1"
 
             self.badge_free = ctk.CTkFrame(
                 self.center_box,
@@ -487,15 +531,25 @@ class CellWidget(ctk.CTkFrame):
             self.lbl_free.pack(padx=6, pady=2)
 
         else:
-            # Boş Slot (+ Nöbetçi Ata - Davetkar yumuşak mavi stil)
-            self.lbl_empty = ctk.CTkLabel(
+            # Boş Slot - Modern Tactile Dropzone Kapsülü
+            self.empty_card = ctk.CTkFrame(
                 self.center_box,
+                fg_color="#F8FAFC",
+                border_width=1,
+                border_color="#CBD5E1",
+                corner_radius=theme.GRID_CELL_RADIUS,
+                cursor="hand2"
+            )
+            self.empty_card.pack(expand=True, fill="both", padx=6, pady=8)
+
+            self.lbl_empty = ctk.CTkLabel(
+                self.empty_card,
                 text="+ Nöbetçi Ata",
                 font=ctk.CTkFont(family=theme.FONT_FAMILY, size=max(12, theme.FONT_SIZE_TEACHER - 2), weight="bold"),
                 text_color=theme.COLOR_CELL_EMPTY_TXT,
                 cursor="hand2"
             )
-            self.lbl_empty.pack(expand=True, pady=10)
+            self.lbl_empty.pack(expand=True, pady=4)
 
     def _bind_events(self):
         widgets_to_bind = [self, self._canvas, self.center_box]
@@ -511,8 +565,16 @@ class CellWidget(ctk.CTkFrame):
             widgets_to_bind.append(self.badge_free)
         if hasattr(self, "lbl_free"):
             widgets_to_bind.append(self.lbl_free)
+        if hasattr(self, "empty_card"):
+            widgets_to_bind.append(self.empty_card)
         if hasattr(self, "lbl_empty"):
             widgets_to_bind.append(self.lbl_empty)
+        if hasattr(self, "closed_card"):
+            widgets_to_bind.append(self.closed_card)
+        if hasattr(self, "lbl_closed"):
+            widgets_to_bind.append(self.lbl_closed)
+        if hasattr(self, "lbl_closed_sub"):
+            widgets_to_bind.append(self.lbl_closed_sub)
         if hasattr(self, "badge_lock"):
             widgets_to_bind.append(self.badge_lock)
         if hasattr(self, "lbl_lock"):
@@ -529,19 +591,29 @@ class CellWidget(ctk.CTkFrame):
 
     def _on_hover_enter(self, event=None):
         if not self.is_selected and not self.assignment.fixed:
-            if getattr(self, "is_today", False):
-                self.configure(fg_color="#E6FAF0", border_color="#10B981")
+            if getattr(self, "is_closed", False):
+                self.configure(border_color="#64748B")
+            elif getattr(self, "is_today", False):
+                self.configure(fg_color="#E6FAF0", border_color="#059669")
             elif self.teacher:
-                self.configure(fg_color="#F8FAFC", border_color=theme.COLOR_PRIMARY)
+                self.configure(fg_color="#F8FAFC", border_color="#94A3B8")
             else:
-                self.configure(fg_color="#EBF5FF", border_color=theme.COLOR_PRIMARY)
+                self.configure(fg_color="#EFF6FF", border_color="#93C5FD")
+                if hasattr(self, "empty_card"):
+                    self.empty_card.configure(fg_color="#DBEAFE", border_color="#2563EB")
+                    if hasattr(self, "lbl_empty"):
+                        self.lbl_empty.configure(text_color="#1D4ED8")
 
     def _on_hover_leave(self, event=None):
         if not self.is_selected:
             bg_col = self._default_bg()
             border_col = self._default_border()
-            bw = max(2, theme.GRID_BORDER_WIDTH) if getattr(self, "is_today", False) else theme.GRID_BORDER_WIDTH
+            bw = max(2, theme.GRID_BORDER_WIDTH) if (getattr(self, "is_today", False) and not getattr(self, "is_closed", False)) else theme.GRID_BORDER_WIDTH
             self.configure(fg_color=bg_col, border_color=border_col, border_width=bw)
+            if hasattr(self, "empty_card") and not self.teacher:
+                self.empty_card.configure(fg_color="#F8FAFC", border_color="#CBD5E1")
+                if hasattr(self, "lbl_empty"):
+                    self.lbl_empty.configure(text_color=theme.COLOR_CELL_EMPTY_TXT)
 
     def _on_info_clicked(self):
         self.controller.select_cell(self, trigger_detail=True)
@@ -550,14 +622,14 @@ class CellWidget(ctk.CTkFrame):
     def _on_press(self, event):
         self.controller.select_cell(self, trigger_detail=False)
         self.controller.close_info_popover()
-        if not self.teacher or self.assignment.fixed:
+        if getattr(self, "is_closed", False) or not self.teacher or self.assignment.fixed:
             return
         self._press_x_root = getattr(event, "x_root", getattr(event, "x", 0))
         self._press_y_root = getattr(event, "y_root", getattr(event, "y", 0))
         self._is_dragging = False
 
     def _on_motion(self, event):
-        if not self.teacher or self.assignment.fixed:
+        if getattr(self, "is_closed", False) or not self.teacher or self.assignment.fixed:
             return
         x_root = getattr(event, "x_root", getattr(event, "x", 0))
         y_root = getattr(event, "y_root", getattr(event, "y", 0))
@@ -584,6 +656,14 @@ class CellWidget(ctk.CTkFrame):
 
     def _on_double_click(self, event):
         self.controller.select_cell(self, trigger_detail=True)
+        if getattr(self, "is_closed", False):
+            if messagebox.askyesno(
+                "Slotu Aç",
+                f"'{self.day.name} - {self.location.name}' kalıcı olarak kapalıdır.\nTekrar açmak ister misiniz?",
+                parent=self
+            ):
+                self.controller.toggle_cell_closed(self, closed=False)
+            return
         if self.teacher:
             self.controller.toggle_info_popover(self)
         else:
@@ -599,7 +679,8 @@ class ScheduleGrid(ttk.Frame):
         get_current_week: Callable[[], str],
         on_data_changed: Callable[[], None],
         on_cell_selected: Optional[Callable[[CellWidget], None]] = None,
-        on_open_whatsapp: Optional[Callable[[Any], None]] = None
+        on_open_whatsapp: Optional[Callable[[Any], None]] = None,
+        on_navigate: Optional[Callable[[str], None]] = None
     ):
         super().__init__(parent)
         self.db = db
@@ -609,6 +690,7 @@ class ScheduleGrid(ttk.Frame):
         self.on_data_changed = on_data_changed
         self.on_cell_selected = on_cell_selected
         self.on_open_whatsapp = on_open_whatsapp
+        self.on_navigate = on_navigate
 
         self.cell_widgets: List[CellWidget] = []
         self.selected_cell: Optional[CellWidget] = None
@@ -787,8 +869,10 @@ class ScheduleGrid(ttk.Frame):
         req_width = self.table_frame.winfo_reqwidth()
         req_height = self.table_frame.winfo_reqheight()
 
-        min_width = 800
-        min_height = 320
+        col_count = max(1, len(self.table_frame.grid_slaves(row=0)) - 1)
+        row_count = max(1, len(self.table_frame.grid_slaves(column=0)) - 1)
+        min_width = max(800, col_count * 120 + 96)
+        min_height = max(320, row_count * 78 + 42)
 
         # Yatay kaydırma çubuğu kontrolü: sadece pencere çok daraldığında görünsün
         if canvas_width >= min_width:
@@ -854,9 +938,13 @@ class ScheduleGrid(ttk.Frame):
         locations = data["locations"]
         assign_map = data["assignments"]
         teachers = data["teachers"]
+        closed_slots = data.get("closed_slots", set())
 
         # Boş hafta kontrolü ve bildirim bandı
-        has_curr_duties = any(a.teacher_id for a in assign_map.values())
+        has_curr_duties = any(
+            a.teacher_id for k, a in assign_map.items()
+            if k not in closed_slots
+        )
         try:
             prev_week_str = (cur_dt - datetime.timedelta(days=7)).isoformat()
             has_prev_duties = self.db.has_assigned_duties_for_week(prev_week_str)
@@ -869,29 +957,84 @@ class ScheduleGrid(ttk.Frame):
             self.banner_frame.pack_forget()
 
         if not days or not locations:
-            lbl = tk.Label(
+            empty_card = ctk.CTkFrame(
                 self.table_frame,
-                text="Görüntülenecek gün veya nöbet yeri bulunamadı.",
-                font=(FONT_FAMILY, 11),
-                bg=COLOR_BG
+                fg_color="#FFFFFF",
+                corner_radius=12,
+                border_width=1,
+                border_color="#E2E8F0"
             )
-            lbl.pack(pady=40)
+            empty_card.pack(fill="x", padx=40, pady=48)
+
+            inner = ctk.CTkFrame(empty_card, fg_color="transparent")
+            inner.pack(padx=24, pady=32)
+
+            lbl_icon = ctk.CTkLabel(
+                inner,
+                text="📍",
+                font=ctk.CTkFont(family=FONT_FAMILY, size=36)
+            )
+            lbl_icon.pack(pady=(0, 8))
+
+            lbl_title = ctk.CTkLabel(
+                inner,
+                text="Henüz Nöbet Çizelgesi Tanımlanmamış",
+                font=ctk.CTkFont(family=FONT_FAMILY, size=16, weight="bold"),
+                text_color="#1E293B"
+            )
+            lbl_title.pack(pady=(0, 4))
+
+            lbl_sub = ctk.CTkLabel(
+                inner,
+                text="Çizelgenin oluşması için en az bir aktif nöbet yeri ve gün tanımlı olmalıdır.\nNöbet yerlerinizi ekleyebilir veya ders programınızı içe aktararak başlayabilirsiniz.",
+                font=ctk.CTkFont(family=FONT_FAMILY, size=12),
+                text_color="#64748B",
+                justify="center"
+            )
+            lbl_sub.pack(pady=(0, 16))
+
+            btn_box = ctk.CTkFrame(inner, fg_color="transparent")
+            btn_box.pack()
+
+            if hasattr(self, "on_navigate") and self.on_navigate:
+                ctk.CTkButton(
+                    btn_box,
+                    text="📍 Nöbet Yerlerini Yönet",
+                    font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
+                    height=34,
+                    corner_radius=8,
+                    fg_color=COLOR_PRIMARY,
+                    hover_color="#0062D2",
+                    text_color="#FFFFFF",
+                    command=lambda: self.on_navigate("locations")
+                ).pack(side="left", padx=6)
+
+                ctk.CTkButton(
+                    btn_box,
+                    text="📥 Excel / aSc İçe Aktar",
+                    font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
+                    height=34,
+                    corner_radius=8,
+                    fg_color="#F1F5F9",
+                    hover_color="#E2E8F0",
+                    text_color="#1E293B",
+                    command=lambda: self.on_navigate("import")
+                ).pack(side="left", padx=6)
             return
 
         # Sütun Başlıkları: Günler / Nöbet Yerleri (Apple Canvas #F5F5F7, 1px #E5E5EA)
         corner_frame = ctk.CTkFrame(
             self.table_frame,
             corner_radius=theme.GRID_CELL_RADIUS,
-            fg_color="#FFFFFF",
+            fg_color="#F1F5F9",
             border_width=theme.GRID_BORDER_WIDTH,
-            border_color=theme.GRID_BORDER_COLOR,
-            overwrite_preferred_drawing_method="circle_shapes"
+            border_color=theme.GRID_BORDER_COLOR
         )
         lbl_corner = ctk.CTkLabel(
             corner_frame,
             text="Gün / Nöbet Yeri",
             font=ctk.CTkFont(family=theme.FONT_FAMILY, size=theme.FONT_SIZE_HEADER, weight="bold"),
-            text_color="#1D1D1F"
+            text_color="#0F172A"
         )
         lbl_corner.pack(expand=True, fill="both", padx=6, pady=4)
         corner_frame.grid(row=0, column=0, sticky="nsew", padx=3, pady=3)
@@ -909,17 +1052,16 @@ class ScheduleGrid(ttk.Frame):
                 loc_frame = ctk.CTkFrame(
                     self.table_frame,
                     corner_radius=theme.GRID_CELL_RADIUS,
-                    fg_color="#FFFFFF",
+                    fg_color="#F1F5F9",
                     border_width=theme.GRID_BORDER_WIDTH,
-                    border_color=theme.GRID_BORDER_COLOR,
-                    overwrite_preferred_drawing_method="circle_shapes"
+                    border_color=theme.GRID_BORDER_COLOR
                 )
                 loc_display = to_title_case(slot_label)
                 lbl_loc = ctk.CTkLabel(
                     loc_frame,
                     text=loc_display,
                     font=ctk.CTkFont(family=theme.FONT_FAMILY, size=theme.FONT_SIZE_HEADER, weight="bold"),
-                    text_color="#1D1D1F"
+                    text_color="#0F172A"
                 )
                 lbl_loc.pack(expand=True, fill="both", padx=6, pady=4)
                 loc_frame.grid(row=0, column=col_idx, sticky="nsew", padx=3, pady=3)
@@ -934,25 +1076,24 @@ class ScheduleGrid(ttk.Frame):
             month_name = TURKISH_MONTHS[day_dt.month] if 1 <= day_dt.month <= 12 else ""
 
             if is_today:
-                day_bg = "#E6FBF0"       # Çok açık neon yeşil (%20 transparan hissi)
-                day_border = "#10B981"   # Canlı neon zümrüt sınırı
+                day_bg = "#ECFDF5"       # Belirgin nane-yeşil zemin
+                day_border = "#059669"   # Canlı zümrüt sınırı
                 day_bw = max(2, theme.GRID_BORDER_WIDTH)
-                name_color = "#047857"   # Koyu zümrüt metin
-                date_color = "#065F46"
+                name_color = "#065F46"   # Koyu zümrüt metin
+                date_color = "#047857"
             else:
-                day_bg = "#FFFFFF"
+                day_bg = "#F8FAFC"
                 day_border = theme.GRID_BORDER_COLOR
                 day_bw = theme.GRID_BORDER_WIDTH
-                name_color = "#1D1D1F"
-                date_color = "#86868B"
+                name_color = "#0F172A"
+                date_color = "#475569"
 
             day_frame = ctk.CTkFrame(
                 self.table_frame,
                 corner_radius=theme.GRID_CELL_RADIUS,
                 fg_color=day_bg,
                 border_width=day_bw,
-                border_color=day_border,
-                overwrite_preferred_drawing_method="circle_shapes"
+                border_color=day_border
             )
             day_center = ctk.CTkFrame(day_frame, fg_color="transparent")
             day_center.pack(expand=True)
@@ -988,8 +1129,9 @@ class ScheduleGrid(ttk.Frame):
             for loc in locations:
                 for slot in range(loc.capacity):
                     col = loc_col_map[(loc.id, slot)]
+                    is_closed = (d.id, loc.id, slot) in closed_slots
                     assign = assign_map.get((d.id, loc.id, slot))
-                    teacher_obj = teachers.get(assign.teacher_id) if assign and assign.teacher_id else None
+                    teacher_obj = None if is_closed else (teachers.get(assign.teacher_id) if assign and assign.teacher_id else None)
 
                     cell = CellWidget(
                         parent=self.table_frame,
@@ -999,7 +1141,8 @@ class ScheduleGrid(ttk.Frame):
                         location=loc,
                         slot_index=slot,
                         grid_controller=self,
-                        is_today=is_today
+                        is_today=is_today,
+                        is_closed=is_closed
                     )
                     cell.grid(row=row_idx, column=col, sticky="nsew", padx=3, pady=3)
                     self.cell_widgets.append(cell)
@@ -1022,18 +1165,24 @@ class ScheduleGrid(ttk.Frame):
             return False, "Geçersiz hedef"
         if source_cell == target_cell:
             return True, "Aynı Hücre"
+        if getattr(source_cell, "is_closed", False):
+            return False, "Kapalı hücre taşınamaz."
+        if getattr(target_cell, "is_closed", False):
+            return False, f"{target_cell.day.name} - {target_cell.location.name} kapalıdır. Önce sağ tıklayıp açınız."
         # 1. Kural: Hedef kilitli (sabit) ise bırakılamaz
         if target_cell.assignment.fixed:
             return False, "Hedef nöbet kilitlidir (Sabit Görev). Önce kilidi kaldırınız."
 
         week_start = self.get_current_week()
         assignments = self.db.get_assignments_for_week(week_start)
+        closed_slots = self.db.get_closed_slots()
 
         # 2. Kural: Kaynak öğretmen hedef günde zaten başka bir nöbette görevli mi?
         if source_cell.day.id != target_cell.day.id and source_cell.teacher:
             same_day_duties = [
                 a for a in assignments
                 if a.day_id == target_cell.day.id and a.teacher_id == source_cell.teacher.id
+                and (a.day_id, a.location_id, a.slot_index) not in closed_slots
             ]
             if same_day_duties:
                 return False, f"{source_cell.teacher.name} {target_cell.day.name} gününde zaten başka bir nöbette görevlidir (Günde 1 Nöbet kuralı)."
@@ -1043,6 +1192,7 @@ class ScheduleGrid(ttk.Frame):
             tgt_same_day = [
                 a for a in assignments
                 if a.day_id == source_cell.day.id and a.teacher_id == target_cell.teacher.id
+                and (a.day_id, a.location_id, a.slot_index) not in closed_slots
             ]
             if tgt_same_day:
                 return False, f"{target_cell.teacher.name} {source_cell.day.name} gününde zaten başka bir nöbette görevlidir (Günde 1 Nöbet kuralı)."
@@ -1198,6 +1348,14 @@ class ScheduleGrid(ttk.Frame):
     def show_context_menu(self, cell: CellWidget, event):
         menu = tk.Menu(self, tearoff=0)
 
+        if getattr(cell, "is_closed", False):
+            menu.add_command(
+                label="✅ Bu Gün ve Nöbet Yerini Aç (Kalıcı)",
+                command=lambda: self.toggle_cell_closed(cell, closed=False)
+            )
+            menu.tk_popup(event.x_root, event.y_root)
+            return
+
         if cell.teacher:
             menu.add_command(
                 label=f"📋 '{cell.teacher.name}' Nöbet ve Ders Kartı",
@@ -1237,7 +1395,37 @@ class ScheduleGrid(ttk.Frame):
                 command=lambda: self.open_teacher_picker(cell)
             )
 
+        menu.add_separator()
+        if cell.location.capacity > 1:
+            close_lbl = f"🚫 Bu Slotu Kapat (Her {cell.day.name} {cell.slot_index + 1}. Slot Kapalı)"
+        else:
+            close_lbl = f"🚫 Bu Gün ve Nöbet Yerini Kapat (Her {cell.day.name} Kapalı)"
+        menu.add_command(
+            label=close_lbl,
+            command=lambda: self.toggle_cell_closed(cell, closed=True)
+        )
+
         menu.tk_popup(event.x_root, event.y_root)
+
+    def toggle_cell_closed(self, cell: CellWidget, closed: bool):
+        if closed and cell.teacher:
+            if not messagebox.askyesno(
+                "Gün ve Nöbet Yerini Kapat",
+                f"'{cell.day.name} - {cell.location.name}' alanında şu anda {cell.teacher.name} görevlidir.\n\n"
+                "Bu slot kalıcı olarak kapatılırsa mevcut haftadaki atama temizlenecek ve sonraki haftalarda/otomatik dağıtımda buraya nöbetçi atanmayacaktır.\n\n"
+                "Devam etmek istiyor musunuz?",
+                parent=self
+            ):
+                return
+        self.duty_service.set_slot_closed(
+            week_start=self.get_current_week(),
+            day_id=cell.day.id,
+            location_id=cell.location.id,
+            slot_index=cell.slot_index,
+            closed=closed
+        )
+        self.on_data_changed()
+        self.refresh()
 
     def toggle_cell_fixed(self, cell: CellWidget):
         self.duty_service.toggle_fixed(cell.assignment.id)
@@ -1253,6 +1441,9 @@ class ScheduleGrid(ttk.Frame):
         self.refresh()
 
     def open_teacher_picker(self, cell: CellWidget):
+        if getattr(cell, "is_closed", False):
+            messagebox.showinfo("Kapalı Alan", "Bu gün ve nöbet yeri kapalıdır. Önce sağ tıklayıp açınız.", parent=self)
+            return
         if cell.assignment.fixed:
             messagebox.showwarning("Sabit Nöbet", "Sabit nöbet değiştirilemez. Önce kilidi kaldırınız.")
             return
@@ -1359,7 +1550,7 @@ class ScheduleGrid(ttk.Frame):
                 return
 
             week_start = self.get_current_week()
-            self.duty_service.move_or_swap(
+            ok = self.duty_service.move_or_swap(
                 week_start=week_start,
                 source_day_id=source_cell.day.id,
                 source_loc_id=source_cell.location.id,
@@ -1368,6 +1559,13 @@ class ScheduleGrid(ttk.Frame):
                 target_loc_id=target_loc.id,
                 target_slot=0
             )
+            if not ok:
+                messagebox.showwarning(
+                    "Taşıma Reddedildi",
+                    getattr(self.duty_service, "last_error", None) or "İşlem yapılamadı.",
+                    parent=dialog
+                )
+                return
             dialog.destroy()
             self.on_data_changed()
             self.refresh()
@@ -1398,12 +1596,15 @@ class ScheduleGrid(ttk.Frame):
         teachers = data["teachers"]
         days_dict = {d.id: d for d in data["days"]}
         locs_dict = {l.id: l for l in data["locations"]}
+        closed_slots = data.get("closed_slots", set())
 
         listbox = tk.Listbox(dialog, font=(FONT_FAMILY, 9))
         listbox.pack(fill="both", expand=True, padx=15, pady=5)
 
         swap_targets = []
         for (d_id, l_id, s_idx), a in assign_map.items():
+            if (d_id, l_id, s_idx) in closed_slots:
+                continue
             if a.id == source_cell.assignment.id or a.fixed or not a.teacher_id:
                 continue
             t_obj = teachers.get(a.teacher_id)

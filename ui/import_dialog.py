@@ -27,7 +27,8 @@ from logic.asc_service import AscBilsaService
 from core.logger import logger
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_SECONDARY, COLOR_SUCCESS,
-    COLOR_DANGER, COLOR_BORDER, COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY
+    COLOR_DANGER, COLOR_BORDER, COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY,
+    fit_window_to_screen
 )
 from ui.timetable_export_dialog import TimetableExportDialog
 
@@ -231,30 +232,32 @@ class ImportView(ttk.Frame):
 
         f_opts_row = ttk.Frame(f_fields)
         f_opts_row.pack(fill="x")
+        f_opts_row.columnconfigure(0, weight=1)
+        f_opts_row.columnconfigure(1, weight=1)
 
         ttk.Checkbutton(
             f_opts_row,
             text="🏷️ Branş Bilgilerini Aktar",
             variable=self.teacher_opt_import_branch
-        ).pack(side="left", padx=(0, 15))
+        ).grid(row=0, column=0, sticky="w", padx=(0, 12), pady=2)
 
         ttk.Checkbutton(
             f_opts_row,
             text="🔄 Mevcut Öğretmenlerin Boş Branşlarını Güncelle",
             variable=self.teacher_opt_update_existing_branch
-        ).pack(side="left", padx=(0, 15))
+        ).grid(row=0, column=1, sticky="w", pady=2)
 
         ttk.Checkbutton(
             f_opts_row,
             text="🟢 Öğretmenleri Varsayılan Olarak 'Aktif' Yap",
             variable=self.teacher_opt_set_active
-        ).pack(side="left", padx=(0, 15))
+        ).grid(row=1, column=0, sticky="w", padx=(0, 12), pady=2)
 
         ttk.Checkbutton(
             f_opts_row,
             text="⏭️ Mevcut Öğretmenleri Atla (Yalnızca Yenileri Ekle)",
             variable=self.teacher_opt_skip_existing
-        ).pack(side="left")
+        ).grid(row=1, column=1, sticky="w", pady=2)
 
         # Araç Çubuğu (Seçim butonları + Filtre + Sayaç)
         f_tools = ttk.Frame(tab)
@@ -566,39 +569,41 @@ class ImportView(ttk.Frame):
 
         row1 = ttk.Frame(f_opts)
         row1.pack(fill="x", pady=(0, 4))
+        row1.columnconfigure(0, weight=1)
+        row1.columnconfigure(1, weight=1)
 
         ttk.Checkbutton(
             row1,
             text="🏫 Sınıf / Şube Bilgisini Al (Örn: 5-A, 8-B)",
             variable=self.tt_opt_include_classes
-        ).pack(side="left", padx=(0, 16))
+        ).grid(row=0, column=0, sticky="w", padx=(0, 12), pady=2)
 
         ttk.Checkbutton(
             row1,
             text="📖 Ders Adı / Kodunu Al (Örn: MAT, TÜRKÇE)",
             variable=self.tt_opt_include_subjects
-        ).pack(side="left", padx=(0, 16))
+        ).grid(row=0, column=1, sticky="w", pady=2)
 
         ttk.Checkbutton(
             row1,
             text="👤 Programdaki Yeni Öğretmenleri Otomatik Tanımla",
             variable=self.auto_create_teachers_var
-        ).pack(side="left")
+        ).grid(row=1, column=0, columnspan=2, sticky="w", pady=2)
 
         row2 = ttk.Frame(f_opts)
         row2.pack(fill="x")
 
         ttk.Checkbutton(
             row2,
-            text="🗑️ Tüm Okulun Mevcut Ders Programını Sıfırla (İşaretlenmezse sadece seçilen öğretmenlerin programı güncellenir)",
+            text="🗑️ Tüm Okulun Mevcut Ders Programını Sıfırla (Seçilmezse sadece işaretli öğretmenler güncellenir)",
             variable=self.clear_timetables_var
         ).pack(side="left")
 
         ttk.Button(
             row2,
-            text="🧹 Sadece Mevcut Programı Temizle",
+            text="🧹 Mevcut Programı Temizle",
             command=self._quick_reset_timetables
-        ).pack(side="right")
+        ).pack(side="right", padx=(8, 0))
 
         # Bölünmüş Alan (PanedWindow): Sol -> Öğretmen Seçimi, Sağ -> Ders Detay Önizlemesi
         paned = ttk.PanedWindow(tab, orient="horizontal")
@@ -1518,11 +1523,10 @@ class ImportDialog(tk.Toplevel):
     def __init__(self, parent: tk.Widget, db: Database, on_imported: Optional[Callable[[], None]] = None):
         super().__init__(parent)
         self.title("📥 İçe Aktarma Merkezi (Excel / CSV / JSON / PDF)")
-        self.geometry("960x680")
-        self.minsize(800, 560)
         self.transient(parent)
         self.view = ImportView(self, db, on_imported=on_imported, on_finish=self.destroy)
         self.view.pack(fill="both", expand=True)
+        fit_window_to_screen(self, 960, 660, min_w=760, min_h=500, parent=parent)
 
     def __getattr__(self, name):
         if "view" in self.__dict__ and hasattr(self.view, name):

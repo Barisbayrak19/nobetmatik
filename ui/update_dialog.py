@@ -18,15 +18,13 @@ from core.logger import logger
 from logic.update_service import UpdateService
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_SUCCESS, COLOR_BORDER,
-    COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY
+    COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY, fit_window_to_screen
 )
 
 class UpdateDialog(ctk.CTkToplevel):
     def __init__(self, parent: Any, update_info: Dict[str, Any], update_service: UpdateService):
         super().__init__(parent)
         self.title("🔄 Yazılım Güncelleme Merkezi")
-        self.geometry("620x530")
-        self.minsize(540, 440)
         self.configure(fg_color=COLOR_BG)
 
         self.update_info = update_info
@@ -39,6 +37,7 @@ class UpdateDialog(ctk.CTkToplevel):
         self.after(150, self.focus_force)
 
         self._build_ui()
+        fit_window_to_screen(self, 620, 530, min_w=500, min_h=420, parent=parent)
 
     def _build_ui(self):
         # 1. Üst Başlık Kartı (Modern Koyu Lacivert / Mavi Vurgulu)

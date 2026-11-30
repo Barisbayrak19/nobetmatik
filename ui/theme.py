@@ -1,58 +1,51 @@
 """
-UI Teması ve Stil Tanımları (Modern Educational & Professional Academic Dashboard)
-Tailwind CSS Slate & Indigo/Emerald estetiği ile optimize edilmiş arayüz:
-- Modern Slate Arka Plan (#F8FAFC)
-- Profesyonel Kurumsal Lacivert Başlık (#0F172A)
-- Canlı ve Güven Veren Aksiyon Mavisi (#2563EB) ve Zümrüt Yeşili (#059669)
-- Yumuşak, modern kart sınırları (#E2E8F0) ve yüksek kontrastlı tipografi (#0F172A)
-"""
-import tkinter as tk
-from tkinter import ttk
-
-"""
-UI Teması ve Stil Tanımları (Apple Human Interface Guidelines & macOS Design System)
-macOS Sonoma / Sequoia ve Apple HIG standartlarına göre optimize edilmiş arayüz:
-- Apple Canvas Arka Plan (#F5F5F7) ve Saf Beyaz Kartlar (#FFFFFF)
-- Apple System Blue (#007AFF), System Green (#34C759), System Orange (#FF9500), System Red (#FF3B30)
-- macOS Pro Dark Sidebar (#18181B / #1C1C1E) ve Traffic Lights (#FF5F56, #FFBD2E, #27C93F)
-- Apple Tipografisi: Segoe UI Variable / SF Pro uyumlu zengin antrasit (#1D1D1F) ve ikincil (#86868B)
-- Ultra ince, pürüzsüz Apple kenarlıkları (#E5E5EA) ve squircle köşe yarıçapları (10-14px)
+UI Teması ve Stil Tanımları (Apple Human Interface & Modern Slate/Tailwind Tasarım Sistemi)
+Yüksek kontrastlı, net ve modern arayüz standartları:
+- Zemin ve Kartlar: Slate-100 Canvas (#F1F5F9) & Saf Beyaz Kartlar (#FFFFFF)
+- Aksiyon Renkleri: Canlı Mavi (#2563EB), Zümrüt Yeşili (#059669), Amber (#D97706), Kırmızı (#DC2626)
+- Tipografi: Derin Antrasit-Siyah (#0F172A) & Okunaklı İkincil Metin (#475569)
+- Kenarlıklar: Net Slate-300 (#CBD5E1) 1px belirgin sınırlar ve squircle köşe yarıçapları
 """
 import tkinter as tk
 from tkinter import ttk
 
 # --- APPLE macOS RENK PALETİ (APPLE HUMAN INTERFACE GUIDELINES) ---
-COLOR_BG = "#F5F5F7"             # Apple Light Gray Canvas (Ferah, pürüzsüz çalışma alanı)
+COLOR_BG = "#F1F5F9"             # Modern Slate-100 Canvas (Beyaz kartlarla yüksek kontrast)
 COLOR_CARD = "#FFFFFF"           # Pure White kart yüzeyleri
-COLOR_CARD_HOVER = "#FAFAFC"     # Apple hafif kart hover vurgusu
-COLOR_CARD_SECONDARY = "#FBFBFD" # İkincil hafif pastel kart zemini
-COLOR_PRIMARY = "#007AFF"        # Apple System Blue: Canlı, güvenilir kurumsal aksiyon mavisi
-COLOR_PRIMARY_HOVER = "#0062D2"  # Apple Blue Hover
-COLOR_PRIMARY_ACTIVE = "#004CB3" # Apple Blue Active
-COLOR_SECONDARY = "#5856D6"      # Apple System Indigo / Purple
-COLOR_SUCCESS = "#34C759"        # Apple System Green: Onay / Kayıt yeşili
-COLOR_SUCCESS_HOVER = "#28A745"  # Apple Green Hover
-COLOR_WARNING = "#FF9500"        # Apple System Orange: Sabit nöbet ve dikkat uyarısı
-COLOR_DANGER = "#FF3B30"         # Apple System Red: Eksik nöbet ve silme uyarısı
-COLOR_BORDER = "#E5E5EA"         # Apple System Gray 5: İnce, gözü yormayan 1px sınır
-COLOR_BORDER_STRONG = "#D1D1D6"  # Apple System Gray 4: İkincil net sınır
-COLOR_TEXT_MAIN = "#1D1D1F"      # Apple Primary Label: Zengin antrasit-siyah net tipografi
-COLOR_TEXT_MUTED = "#86868B"     # Apple Secondary Label: Zarif, okunaklı ikincil açıklamalar
-COLOR_TEXT_TERTIARY = "#A1A1A6"  # Apple Tertiary Label
-COLOR_HEADER_BG = "#FFFFFF"      # Apple macOS Window Header (Saf Beyaz Toolbar)
-COLOR_HEADER_NAVY = "#1C1C1E"    # Apple Dark Graphite
-COLOR_HEADER_DAY_BG = "#F5F5F7"  # Gün sütunu açık gri zemin
-COLOR_HEADER_DAY_TXT = "#1D1D1F" # Gün sütunu yazı rengi
-COLOR_HEADER_TEXT = "#1D1D1F"
+COLOR_CARD_HOVER = "#F8FAFC"     # Hafif kart hover vurgusu
+COLOR_CARD_SECONDARY = "#F8FAFC" # İkincil hafif pastel kart zemini
+COLOR_PRIMARY = "#2563EB"        # Canlı ve güven veren aksiyon mavisi (Tailwind Blue-600)
+COLOR_PRIMARY_HOVER = "#1D4ED8"  # Blue Hover
+COLOR_PRIMARY_ACTIVE = "#1E40AF" # Blue Active
+COLOR_SECONDARY = "#6366F1"      # Indigo Modern Aksan
+COLOR_SUCCESS = "#059669"        # Canlı zümrüt onay / kayıt yeşili (Emerald-600)
+COLOR_SUCCESS_HOVER = "#047857"  # Green Hover
+COLOR_WARNING = "#D97706"        # Amber: Sabit nöbet ve dikkat uyarısı
+COLOR_DANGER = "#DC2626"         # Red: Net silme ve eksik uyarısı
+COLOR_BORDER = "#CBD5E1"         # Slate-300: Belirgin, net 1px sınır (asla kaybolmaz)
+COLOR_BORDER_STRONG = "#94A3B8"  # Slate-400: Güçlü, net vurgu sınırı
+COLOR_TEXT_MAIN = "#0F172A"      # Slate-900: Derin siyah-antrasit yüksek kontrastlı tipografi
+COLOR_TEXT_MUTED = "#475569"     # Slate-600: Net, okunaklı ikincil açıklamalar
+COLOR_TEXT_TERTIARY = "#64748B"  # Slate-500: Üçüncül etiketler
+COLOR_HEADER_BG = "#FFFFFF"      # Saf Beyaz Toolbar
+COLOR_HEADER_NAVY = "#0F172A"    # Dark Graphite
+COLOR_HEADER_DAY_BG = "#F1F5F9"  # Gün sütunu açık gri-mavi zemin
+COLOR_HEADER_DAY_TXT = "#0F172A" # Gün sütunu yazı rengi
+COLOR_HEADER_TEXT = "#0F172A"
 
 # macOS Pencere Trafik Işıkları (Traffic Lights)
 COLOR_TRAFFIC_RED = "#FF5F56"
 COLOR_TRAFFIC_YELLOW = "#FFBD2E"
 COLOR_TRAFFIC_GREEN = "#27C93F"
 
-# --- DÜĞME TASARIM SİSTEMİ (APPLE HIG BUTTON SYSTEM) ---
+# --- DÜĞME VE KART TASARIM SİSTEMİ (APPLE HIG / TAILWIND DESIGN SYSTEM) ---
 BTN_RADIUS = 10                  # macOS Standart düğme köşe yuvarlatma (10 px)
 CARD_RADIUS = 12                 # macOS Standart kart köşe yuvarlatma (12-14 px)
+RADIUS_XS = 4                    # Mikro rozetler, status pill
+RADIUS_SM = 6                    # Giriş kutuları, etiket kapsülleri
+RADIUS_MD = 8                    # Butonlar, işlem düğmeleri
+RADIUS_LG = 10                   # Çizelge hücreleri, panel kartları
+RADIUS_XL = 12                   # Modallar, ana konteynerler
 
 # 1. Primary Dark (macOS Koyu Buton: + Nöbet Ekle, Yayınla)
 COLOR_BTN_PRIMARY_DARK_BG = "#1D1D1F"
@@ -68,11 +61,11 @@ COLOR_BTN_BLUE_TEXT = "#FFFFFF"
 
 # 3. Secondary / Outline (Apple Beyaz Kart Butonlar)
 COLOR_BTN_SECONDARY_BG = "#FFFFFF"
-COLOR_BTN_SECONDARY_BORDER = "#D1D1D6"
-COLOR_BTN_SECONDARY_HOVER = "#F5F5F7"
-COLOR_BTN_SECONDARY_HOVER_BORDER = "#007AFF"
-COLOR_BTN_SECONDARY_ACTIVE = "#E5E5EA"
-COLOR_BTN_SECONDARY_TEXT = "#1D1D1F"
+COLOR_BTN_SECONDARY_BORDER = "#CBD5E1"
+COLOR_BTN_SECONDARY_HOVER = "#F1F5F9"
+COLOR_BTN_SECONDARY_HOVER_BORDER = "#2563EB"
+COLOR_BTN_SECONDARY_ACTIVE = "#E2E8F0"
+COLOR_BTN_SECONDARY_TEXT = "#0F172A"
 
 # 4. Success (Apple Green: ✓ Onayla)
 COLOR_BTN_SUCCESS_BG = "#34C759"
@@ -107,25 +100,25 @@ COLOR_BTN_DISABLED_BORDER = "#E5E5EA"
 COLOR_BTN_DISABLED_TEXT = "#A1A1A6"
 
 # Hücre Durum Renkleri (macOS Numbers / Calendar Temiz Stil)
-COLOR_CELL_BG = "#FFFFFF"            # Normal görev: Saf beyaz squircle kart
-COLOR_CELL_EMPTY = "#FBFBFD"         # Boş slot: Ferah açık zemin
+COLOR_CELL_BG = "#FFFFFF"            # Normal görev: Saf beyaz kart
+COLOR_CELL_EMPTY = "#F8FAFC"         # Boş slot: Hafif kontrastlı açık zemin
 COLOR_CELL_EMPTY_BORDER = "#CBD5E1"  # Boş slot: Belirgin, net sınır
-COLOR_CELL_EMPTY_TXT = "#007AFF"     # Boş slot: Apple Blue davetkar yazı
-COLOR_FIXED = "#FFF8ED"              # Sabit nöbet: Apple Soft Amber Pastel
-COLOR_FIXED_BORDER = "#FF9500"       # Sabit nöbet: Apple Orange sınır
-COLOR_CELL_HOVER = "#F5F5F7"         # Fare üzerine gelince yumuşak hover
-COLOR_CELL_DRAG = "#EBF5FF"          # Apple Blue Light Glow
-COLOR_CELL_SELECTED = "#EBF5FF"      # Seçili hücre: Hafif mavi zemin
-COLOR_CELL_SELECTED_BORDER = "#007AFF" # Seçili hücre: Canlı Apple Blue sınır
+COLOR_CELL_EMPTY_TXT = "#2563EB"     # Boş slot: Canlı davetkar mavi yazı
+COLOR_FIXED = "#FEF3C7"              # Sabit nöbet: Amber pastel
+COLOR_FIXED_BORDER = "#D97706"       # Sabit nöbet: Amber net sınır
+COLOR_CELL_HOVER = "#F1F5F9"         # Fare üzerine gelince yumuşak hover
+COLOR_CELL_DRAG = "#DBEAFE"          # Light Blue Glow
+COLOR_CELL_SELECTED = "#EFF6FF"      # Seçili hücre: Hafif mavi zemin
+COLOR_CELL_SELECTED_BORDER = "#2563EB" # Seçili hücre: Canlı mavi sınır
 
 # Durum Rozet Renkleri (Apple Pastel Rozetler)
-COLOR_BADGE_FREE = "#F5F5F7"         # Nötr gri zemin
-COLOR_BADGE_FREE_TXT = "#6E6E73"     # Okunaklı Apple gri metin
-COLOR_BADGE_FREE_BORDER = "#E5E5EA"  # İnce sınır
-COLOR_BADGE_FIXED = "#FFF8ED"
-COLOR_BADGE_FIXED_TXT = "#B45309"
-COLOR_BADGE_EMPTY = "#FEECEB"
-COLOR_BADGE_EMPTY_TXT = "#FF3B30"
+COLOR_BADGE_FREE = "#F1F5F9"         # Nötr gri-mavi zemin
+COLOR_BADGE_FREE_TXT = "#334155"     # Okunaklı koyu metin
+COLOR_BADGE_FREE_BORDER = "#CBD5E1"  # Net sınır
+COLOR_BADGE_FIXED = "#FEF3C7"
+COLOR_BADGE_FIXED_TXT = "#92400E"
+COLOR_BADGE_EMPTY = "#FEE2E2"
+COLOR_BADGE_EMPTY_TXT = "#DC2626"
 
 # macOS Pro Dark Sidebar Renkleri
 COLOR_SIDEBAR_BG = "#18181B"          # Apple Dark Slate / macOS Sidebar (#18181B)
@@ -202,9 +195,9 @@ FONT_PRESETS = {
 
 # Tablo Ayırıcı Çizgi ve Hücre Ayarları (Grid Borders)
 GRID_BORDER_COLOR = "#CBD5E1"    # İnce (1 px) açık gri-mavi çizgi (#CBD5E1)
-GRID_BORDER_WIDTH = 1
+GRID_BORDER_WIDTH = 0
 GRID_RELIEF = "flat"
-GRID_CELL_RADIUS = 6             # Yuvarlatılmış köşe yarıçapı (~6 px, daha net ve belirgin köşe hatları)
+GRID_CELL_RADIUS = 8             # Yuvarlatılmış köşe yarıçapı (~6 px, daha net ve belirgin köşe hatları)
 GRID_CELL_GAP = 6                # Hücre arası boşluk (6-8 px)
 
 def load_theme_settings(db=None):
@@ -275,10 +268,10 @@ def load_theme_settings(db=None):
                 if col.upper() == "#94A3B8":
                     col = "#CBD5E1"
                 GRID_BORDER_COLOR = col
-            w_str = db.get_setting("grid_border_width", "1")
+            w_str = db.get_setting("grid_border_width", "0")
             if w_str and w_str.isdigit():
                 GRID_BORDER_WIDTH = max(1, min(4, int(w_str)))
-            r_str = db.get_setting("grid_cell_radius", "6")
+            r_str = db.get_setting("grid_cell_radius", "8")
             if r_str and r_str.isdigit():
                 GRID_CELL_RADIUS = max(0, min(16, int(r_str)))
             COLOR_CELL_EMPTY_BORDER = GRID_BORDER_COLOR
@@ -289,9 +282,6 @@ def setup_customtkinter():
     """CustomTkinter genel tema ve görünüm ayarlarını yapılandırır."""
     try:
         import customtkinter as ctk
-        from customtkinter.windows.widgets.core_rendering.draw_engine import DrawEngine
-        # Font bazlı antialiasing bulanıklığını önleyip net vektör yaylar çizmesi için circle_shapes kullanılır
-        DrawEngine.preferred_drawing_method = "circle_shapes"
         ctk.set_appearance_mode("light")
         ctk.set_default_color_theme("blue")
     except Exception as e:
@@ -662,4 +652,59 @@ def create_modern_button(
 
     kwargs.update(extra_kwargs)
     return ctk.CTkButton(parent, **kwargs)
+
+
+def fit_window_to_screen(
+    win: tk.Misc,
+    desired_w: int,
+    desired_h: int,
+    min_w: Optional[int] = None,
+    min_h: Optional[int] = None,
+    parent: Optional[tk.Misc] = None,
+    margin_w: int = 40,
+    margin_h: int = 80,
+):
+    """
+    Pencereyi ekran çözünürlüğüne ve DPI ölçeğine göre güvenli boyutlandırır ve konumlandırır.
+    Görev çubuğu veya ekran sınırları dışına taşmasını engeller.
+    """
+    try:
+        win.update_idletasks()
+        sw = win.winfo_screenwidth() or 1366
+        sh = win.winfo_screenheight() or 768
+    except Exception:
+        sw, sh = 1366, 768
+
+    max_w = max(480, sw - margin_w)
+    max_h = max(360, sh - margin_h)
+    w = min(int(desired_w), max_w)
+    h = min(int(desired_h), max_h)
+
+    if min_w is not None and min_h is not None:
+        try:
+            win.minsize(min(int(min_w), w), min(int(min_h), h))
+        except Exception:
+            pass
+
+    x = (sw - w) // 2
+    y = max(8, (sh - h - 32) // 2)
+    if parent is not None:
+        try:
+            top = parent.winfo_toplevel()
+            pw = top.winfo_width()
+            ph = top.winfo_height()
+            if pw > 100 and ph > 100:
+                x = top.winfo_rootx() + (pw - w) // 2
+                y = top.winfo_rooty() + (ph - h) // 2
+        except Exception:
+            pass
+
+    x = max(8, min(x, max(8, sw - w - 8)))
+    y = max(8, min(y, max(8, sh - h - 48)))
+
+    try:
+        win.geometry(f"{w}x{h}+{x}+{y}")
+    except Exception:
+        pass
+
 

@@ -21,7 +21,7 @@ from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_PRIMARY_HOVER,
     COLOR_SUCCESS, COLOR_DANGER, COLOR_BORDER, COLOR_BORDER_STRONG,
     COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY,
-    create_modern_button
+    create_modern_button, fit_window_to_screen
 )
 
 
@@ -42,8 +42,6 @@ class TeacherEditModal(tk.Toplevel):
         self.on_saved = on_saved
 
         self.title("Öğretmen Bilgilerini Düzenle" if teacher else "Yeni Öğretmen Ekle")
-        self.geometry("560x680")
-        self.minsize(520, 600)
         self.configure(bg=COLOR_BG)
         self.transient(parent.winfo_toplevel())
         self.grab_set()
@@ -68,6 +66,7 @@ class TeacherEditModal(tk.Toplevel):
         self.pref_day_vars = {day: tk.BooleanVar(value=day in pref) for day in WEEKDAYS}
 
         self._build_ui()
+        fit_window_to_screen(self, 580, 640, min_w=460, min_h=440, parent=parent)
 
     def _build_ui(self):
         # Üst Başlık
@@ -80,6 +79,13 @@ class TeacherEditModal(tk.Toplevel):
             bg="#1E3A8A",
             fg="#FFFFFF"
         ).pack(anchor="w")
+
+        # Alt Butonlar (Kaydırma alanının altında sabit kalması için canvas'tan ÖNCE pack edilir)
+        f_btns = tk.Frame(self, bg=COLOR_BG, padx=16, pady=10)
+        f_btns.pack(fill="x", side="bottom")
+
+        create_modern_button(f_btns, text="💾 Kaydet", variant="success", command=self._save).pack(side="right", padx=(6, 0))
+        create_modern_button(f_btns, text="İptal", variant="default", command=self.destroy).pack(side="right")
 
         # Kaydırılabilir İçerik Alanı
         canvas = tk.Canvas(self, bg=COLOR_BG, highlightthickness=0)
@@ -174,13 +180,6 @@ class TeacherEditModal(tk.Toplevel):
         tk.Label(scroll_content, text="Notlar / İdari Açıklama:", font=(FONT_FAMILY, 9, "bold"), bg=COLOR_BG).pack(anchor="w")
         ttk.Entry(scroll_content, textvariable=self.notes_var, font=(FONT_FAMILY, 9)).pack(fill="x", pady=(2, 12))
 
-        # Alt Butonlar
-        f_btns = tk.Frame(self, bg=COLOR_BG, padx=16, pady=10)
-        f_btns.pack(fill="x", side="bottom")
-
-        create_modern_button(f_btns, text="💾 Kaydet", variant="success", command=self._save).pack(side="right", padx=(6, 0))
-        create_modern_button(f_btns, text="İptal", variant="default", command=self.destroy).pack(side="right")
-
     def _save(self):
         name = self.name_var.get().strip()
         if not name:
@@ -272,9 +271,9 @@ class TeacherManagementView(ttk.Frame):
         self.tree.heading("branch", text="Branşı")
         self.tree.heading("status", text="Durum")
 
-        self.tree.column("name", width=140)
-        self.tree.column("branch", width=95)
-        self.tree.column("status", width=70, anchor="center")
+        self.tree.column("name", width=120)
+        self.tree.column("branch", width=80)
+        self.tree.column("status", width=60, anchor="center")
 
         sb_tree = ttk.Scrollbar(table_container, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb_tree.set)
@@ -333,7 +332,9 @@ class TeacherManagementView(ttk.Frame):
             text="Detayları görüntülemek için sol taraftaki listeden seçim yapabilirsiniz.",
             font=(FONT_FAMILY, 9),
             bg="#FFFFFF",
-            fg=COLOR_TEXT_MUTED
+            fg=COLOR_TEXT_MUTED,
+            wraplength=340,
+            justify="left"
         )
         self.lbl_hero_meta.pack(anchor="w", pady=(2, 0))
 
@@ -362,22 +363,22 @@ class TeacherManagementView(ttk.Frame):
 
         # SEKME 1: Nöbet İstatistiği & Tercihler
         self.tab_duties = ttk.Frame(self.notebook, padding=12)
-        self.notebook.add(self.tab_duties, text="  🛡️ Nöbet İstatistiği  ")
+        self.notebook.add(self.tab_duties, text=" 🛡️ Nöbetler ")
         self._build_tab_duties()
 
         # SEKME 2: Devam-Devamsızlık
         self.tab_attendance = ttk.Frame(self.notebook, padding=12)
-        self.notebook.add(self.tab_attendance, text="  📋 Devam-Devamsızlık  ")
+        self.notebook.add(self.tab_attendance, text=" 📋 Devam ")
         self._build_tab_attendance()
 
         # SEKME 3: Ders Programı
         self.tab_timetable = ttk.Frame(self.notebook, padding=12)
-        self.notebook.add(self.tab_timetable, text="  📅 Ders Programı  ")
+        self.notebook.add(self.tab_timetable, text=" 📅 Ders Programı ")
         self._build_tab_timetable()
 
         # SEKME 4: İkame & Ek Ders Takibi
         self.tab_ek_ders = ttk.Frame(self.notebook, padding=12)
-        self.notebook.add(self.tab_ek_ders, text="  💰 İkame & Ek Ders Takibi  ")
+        self.notebook.add(self.tab_ek_ders, text=" 💰 İkame & Ek Ders ")
         self._build_tab_ek_ders()
 
     # -------------------------------------------------------------------------
@@ -466,11 +467,11 @@ class TeacherManagementView(ttk.Frame):
         cols = ["period"] + WEEKDAYS
         self.tree_tt = ttk.Treeview(list_f, columns=cols, show="headings", selectmode="browse")
         self.tree_tt.heading("period", text="Ders Saati")
-        self.tree_tt.column("period", width=80, anchor="center")
+        self.tree_tt.column("period", width=70, anchor="center")
 
         for d in WEEKDAYS:
             self.tree_tt.heading(d, text=d)
-            self.tree_tt.column(d, width=100, anchor="center")
+            self.tree_tt.column(d, width=85, anchor="center")
 
         sb = ttk.Scrollbar(list_f, orient="vertical", command=self.tree_tt.yview)
         self.tree_tt.configure(yscrollcommand=sb.set)
@@ -530,12 +531,12 @@ class TeacherManagementView(ttk.Frame):
         self.tree_ek_ders.heading("status", text="Ek Ders Durumu")
         self.tree_ek_ders.heading("reason", text="Gerekçe / Açıklama")
 
-        self.tree_ek_ders.column("date", width=90, anchor="center")
-        self.tree_ek_ders.column("period", width=55, anchor="center")
-        self.tree_ek_ders.column("class", width=75, anchor="center")
-        self.tree_ek_ders.column("absent", width=140)
-        self.tree_ek_ders.column("status", width=130, anchor="center")
-        self.tree_ek_ders.column("reason", width=180)
+        self.tree_ek_ders.column("date", width=80, anchor="center")
+        self.tree_ek_ders.column("period", width=48, anchor="center")
+        self.tree_ek_ders.column("class", width=65, anchor="center")
+        self.tree_ek_ders.column("absent", width=120)
+        self.tree_ek_ders.column("status", width=110, anchor="center")
+        self.tree_ek_ders.column("reason", width=140)
 
         sb = ttk.Scrollbar(list_f, orient="vertical", command=self.tree_ek_ders.yview)
         self.tree_ek_ders.configure(yscrollcommand=sb.set)
@@ -843,11 +844,10 @@ class TeacherManagementDialog(tk.Toplevel):
     def __init__(self, parent: tk.Widget, db: Database, on_data_changed: Optional[Callable[[], None]] = None):
         super().__init__(parent)
         self.title("Öğretmen Yönetimi ve 360° Takip Paneli")
-        self.geometry("1180x760")
-        self.minsize(980, 640)
         self.transient(parent)
         self.view = TeacherManagementView(self, db, on_data_changed)
         self.view.pack(fill="both", expand=True)
+        fit_window_to_screen(self, 1140, 680, min_w=860, min_h=500, parent=parent)
 
     def __getattr__(self, name):
         if "view" in self.__dict__ and hasattr(self.view, name):

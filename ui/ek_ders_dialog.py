@@ -22,7 +22,7 @@ from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_PRIMARY_HOVER,
     COLOR_SUCCESS, COLOR_DANGER, COLOR_BORDER, COLOR_BORDER_STRONG,
     COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY,
-    create_modern_button
+    create_modern_button, fit_window_to_screen
 )
 
 TURKISH_MONTHS = [
@@ -58,8 +58,6 @@ class EkDersMonthlySummaryDialog(tk.Toplevel):
         self.on_select_teacher = on_select_teacher
 
         self.title("Ay Sonu İkame ve Ek Ders Tahakkuk İcmali")
-        self.geometry("1120x720")
-        self.minsize(980, 600)
         self.configure(bg=COLOR_BG)
 
         # Varsayılan Yıl ve Ay
@@ -178,95 +176,7 @@ class EkDersMonthlySummaryDialog(tk.Toplevel):
             lbl_v.pack(anchor="w", pady=(2, 0))
             self.kpi_cards[key] = lbl_v
 
-        # 4. Ana Bölünmüş İçerik (Üst: Öğretmen Tablosu, Alt: Seçili Öğretmenin Ders Detayları)
-        main_paned = ttk.PanedWindow(self, orient="vertical")
-        main_paned.pack(fill="both", expand=True, padx=16, pady=(0, 10))
-
-        # ÜST PANEL: Öğretmenler İcmal Tablosu
-        top_frame = ttk.Frame(main_paned)
-        main_paned.add(top_frame, weight=3)
-
-        lbl_tbl_title = ttk.Label(top_frame, text="📋 Öğretmen Bazında Aylık İkame ve Ek Ders Puantajı", font=(FONT_FAMILY, 9, "bold"))
-        lbl_tbl_title.pack(anchor="w", pady=(0, 4))
-
-        tree_frame = ttk.Frame(top_frame)
-        tree_frame.pack(fill="both", expand=True)
-
-        cols = ("name", "branch", "total", "ek_ders", "supervision", "classes", "note")
-        self.tree = ttk.Treeview(tree_frame, columns=cols, show="headings", selectmode="browse")
-
-        self.tree.heading("name", text="Öğretmen Adı Soyadı")
-        self.tree.heading("branch", text="Branşı")
-        self.tree.heading("total", text="Toplam İkame")
-        self.tree.heading("ek_ders", text="Ek Ders Hak Ediş ⭐")
-        self.tree.heading("supervision", text="Nöbet Nezareti")
-        self.tree.heading("classes", text="Girdiği Sınıflar")
-        self.tree.heading("note", text="Mevzuat Durumu")
-
-        self.tree.column("name", width=190)
-        self.tree.column("branch", width=130)
-        self.tree.column("total", width=95, anchor="center")
-        self.tree.column("ek_ders", width=125, anchor="center")
-        self.tree.column("supervision", width=105, anchor="center")
-        self.tree.column("classes", width=160)
-        self.tree.column("note", width=180)
-
-        sb_y = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=sb_y.set)
-
-        self.tree.pack(side="left", fill="both", expand=True)
-        sb_y.pack(side="right", fill="y")
-
-        self.tree.tag_configure("eligible", background="#ECFDF5", font=(FONT_FAMILY, 9, "bold"))
-        self.tree.tag_configure("even", background="#FFFFFF")
-        self.tree.tag_configure("odd", background="#F8FAFC")
-
-        self.tree.bind("<<TreeviewSelect>>", self._on_teacher_selected)
-        self.tree.bind("<Double-Button-1>", lambda e: self._go_to_teacher_profile())
-
-        # ALT PANEL: Seçilen Öğretmenin Ders Detayı
-        bottom_frame = ttk.Frame(main_paned)
-        main_paned.add(bottom_frame, weight=2)
-
-        self.lbl_detail_title = ttk.Label(
-            bottom_frame,
-            text="🔍 Seçili Öğretmenin Ders Dökümü (Lütfen listeden bir öğretmen seçiniz)",
-            font=(FONT_FAMILY, 9, "bold")
-        )
-        self.lbl_detail_title.pack(anchor="w", pady=(4, 4))
-
-        detail_frame = ttk.Frame(bottom_frame)
-        detail_frame.pack(fill="both", expand=True)
-
-        d_cols = ("date", "period", "class", "absent", "absent_branch", "status", "reason")
-        self.detail_tree = ttk.Treeview(detail_frame, columns=d_cols, show="headings", selectmode="browse")
-
-        self.detail_tree.heading("date", text="Tarih")
-        self.detail_tree.heading("period", text="Ders")
-        self.detail_tree.heading("class", text="Sınıf")
-        self.detail_tree.heading("absent", text="Gelmeyen Öğretmen")
-        self.detail_tree.heading("absent_branch", text="Gelmeyen Branş")
-        self.detail_tree.heading("status", text="Ek Ders Durumu")
-        self.detail_tree.heading("reason", text="Gerekçe / Açıklama")
-
-        self.detail_tree.column("date", width=90, anchor="center")
-        self.detail_tree.column("period", width=55, anchor="center")
-        self.detail_tree.column("class", width=75, anchor="center")
-        self.detail_tree.column("absent", width=150)
-        self.detail_tree.column("absent_branch", width=120)
-        self.detail_tree.column("status", width=120, anchor="center")
-        self.detail_tree.column("reason", width=180)
-
-        sb_d = ttk.Scrollbar(detail_frame, orient="vertical", command=self.detail_tree.yview)
-        self.detail_tree.configure(yscrollcommand=sb_d.set)
-
-        self.detail_tree.pack(side="left", fill="both", expand=True)
-        sb_d.pack(side="right", fill="y")
-
-        self.detail_tree.tag_configure("ek_yes", background="#DCFCE7")
-        self.detail_tree.tag_configure("ek_no", background="#F8FAFC")
-
-        # 5. Alt Aksiyon Barı
+        # 5. Alt Aksiyon Barı (Önce pack edilir)
         action_bar = tk.Frame(self, bg=COLOR_BG, padx=16, pady=8)
         action_bar.pack(fill="x", side="bottom")
 
@@ -298,6 +208,96 @@ class EkDersMonthlySummaryDialog(tk.Toplevel):
             variant="primary",
             command=self.export_pdf
         ).pack(side="right", padx=(0, 8))
+
+        # 4. Ana Bölünmüş İçerik (Üst: Öğretmen Tablosu, Alt: Seçili Öğretmenin Ders Detayları)
+        main_paned = ttk.PanedWindow(self, orient="vertical")
+        main_paned.pack(fill="both", expand=True, padx=16, pady=(0, 10))
+
+        # ÜST PANEL: Öğretmenler İcmal Tablosu
+        top_frame = ttk.Frame(main_paned)
+        main_paned.add(top_frame, weight=3)
+
+        lbl_tbl_title = ttk.Label(top_frame, text="📋 Öğretmen Bazında Aylık İkame ve Ek Ders Puantajı", font=(FONT_FAMILY, 9, "bold"))
+        lbl_tbl_title.pack(anchor="w", pady=(0, 4))
+
+        tree_frame = ttk.Frame(top_frame)
+        tree_frame.pack(fill="both", expand=True)
+
+        cols = ("name", "branch", "total", "ek_ders", "supervision", "classes", "note")
+        self.tree = ttk.Treeview(tree_frame, columns=cols, show="headings", selectmode="browse", height=7)
+
+        self.tree.heading("name", text="Öğretmen Adı Soyadı")
+        self.tree.heading("branch", text="Branşı")
+        self.tree.heading("total", text="Toplam İkame")
+        self.tree.heading("ek_ders", text="Ek Ders Hak Ediş ⭐")
+        self.tree.heading("supervision", text="Nöbet Nezareti")
+        self.tree.heading("classes", text="Girdiği Sınıflar")
+        self.tree.heading("note", text="Mevzuat Durumu")
+
+        self.tree.column("name", width=180)
+        self.tree.column("branch", width=120)
+        self.tree.column("total", width=90, anchor="center")
+        self.tree.column("ek_ders", width=115, anchor="center")
+        self.tree.column("supervision", width=100, anchor="center")
+        self.tree.column("classes", width=140)
+        self.tree.column("note", width=160)
+
+        sb_y = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb_y.set)
+
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb_y.pack(side="right", fill="y")
+
+        self.tree.tag_configure("eligible", background="#ECFDF5", font=(FONT_FAMILY, 9, "bold"))
+        self.tree.tag_configure("even", background="#FFFFFF")
+        self.tree.tag_configure("odd", background="#F8FAFC")
+
+        self.tree.bind("<<TreeviewSelect>>", self._on_teacher_selected)
+        self.tree.bind("<Double-Button-1>", lambda e: self._go_to_teacher_profile())
+
+        # ALT PANEL: Seçilen Öğretmenin Ders Detayı
+        bottom_frame = ttk.Frame(main_paned)
+        main_paned.add(bottom_frame, weight=2)
+
+        self.lbl_detail_title = ttk.Label(
+            bottom_frame,
+            text="🔍 Seçili Öğretmenin Ders Dökümü (Lütfen listeden bir öğretmen seçiniz)",
+            font=(FONT_FAMILY, 9, "bold")
+        )
+        self.lbl_detail_title.pack(anchor="w", pady=(4, 4))
+
+        detail_frame = ttk.Frame(bottom_frame)
+        detail_frame.pack(fill="both", expand=True)
+
+        d_cols = ("date", "period", "class", "absent", "absent_branch", "status", "reason")
+        self.detail_tree = ttk.Treeview(detail_frame, columns=d_cols, show="headings", selectmode="browse", height=5)
+
+        self.detail_tree.heading("date", text="Tarih")
+        self.detail_tree.heading("period", text="Ders")
+        self.detail_tree.heading("class", text="Sınıf")
+        self.detail_tree.heading("absent", text="Gelmeyen Öğretmen")
+        self.detail_tree.heading("absent_branch", text="Gelmeyen Branş")
+        self.detail_tree.heading("status", text="Ek Ders Durumu")
+        self.detail_tree.heading("reason", text="Gerekçe / Açıklama")
+
+        self.detail_tree.column("date", width=85, anchor="center")
+        self.detail_tree.column("period", width=50, anchor="center")
+        self.detail_tree.column("class", width=70, anchor="center")
+        self.detail_tree.column("absent", width=140)
+        self.detail_tree.column("absent_branch", width=110)
+        self.detail_tree.column("status", width=110, anchor="center")
+        self.detail_tree.column("reason", width=160)
+
+        sb_d = ttk.Scrollbar(detail_frame, orient="vertical", command=self.detail_tree.yview)
+        self.detail_tree.configure(yscrollcommand=sb_d.set)
+
+        self.detail_tree.pack(side="left", fill="both", expand=True)
+        sb_d.pack(side="right", fill="y")
+
+        self.detail_tree.tag_configure("ek_yes", background="#DCFCE7")
+        self.detail_tree.tag_configure("ek_no", background="#F8FAFC")
+
+        fit_window_to_screen(self, 1080, 660, min_w=820, min_h=480, parent=self.master)
 
     def refresh_data(self):
         month_str = self._get_current_month_str()

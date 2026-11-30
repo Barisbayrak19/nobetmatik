@@ -440,7 +440,12 @@ class SubstitutionService:
 
         resolved_week = self._ensure_week_start(week_start)
         assignments = self.db.get_assignments_for_week(resolved_week)
-        day_assignments = [a for a in assignments if a.day_id == target_day.id and a.teacher_id]
+        closed_slots = self.db.get_closed_slots()
+        day_assignments = [
+            a for a in assignments
+            if a.day_id == target_day.id and a.teacher_id
+            and (a.day_id, a.location_id, a.slot_index) not in closed_slots
+        ]
 
         teachers = {t.id: t for t in self.db.get_teachers()}
         locations = {loc.id: loc for loc in self.db.get_locations()}

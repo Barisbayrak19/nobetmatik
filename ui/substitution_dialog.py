@@ -25,7 +25,7 @@ from logic.substitution_service import SubstitutionService, PERIOD_TIMES, is_sam
 from core.logger import logger
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_SECONDARY, COLOR_SUCCESS,
-    COLOR_BORDER, COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY
+    COLOR_BORDER, COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY, fit_window_to_screen
 )
 from ui.whatsapp_dialog import WhatsAppNotifyDialog
 
@@ -1605,12 +1605,11 @@ class SubstitutionFairnessDialog(ctk.CTkToplevel):
         super().__init__(parent)
         self.report = report
         self.title("⚖️ Boş Ders Doldurma (İkame) Adalet ve Dağıtım Analizi")
-        self.geometry("880x700")
-        self.minsize(800, 580)
         self.transient(parent)
         self.after(100, lambda: self.focus_force())
 
         self._build_ui()
+        fit_window_to_screen(self, 860, 640, min_w=680, min_h=460, parent=parent)
 
     def _build_ui(self):
         content = ctk.CTkFrame(self, fg_color="#F8FAFC", corner_radius=0)
@@ -1716,33 +1715,9 @@ class SubstitutionFairnessDialog(ctk.CTkToplevel):
             lbl_v = ctk.CTkLabel(c_box, text=val, font=(FONT_FAMILY, 11, "bold"), text_color=val_col)
             lbl_v.pack(anchor="w", padx=10, pady=(0, 6))
 
-        # 4. Detaylı Metin Rapor Kutusu
-        report_frame = ctk.CTkFrame(content, fg_color="#FFFFFF", corner_radius=8, border_width=1, border_color=COLOR_BORDER)
-        report_frame.pack(fill="both", expand=True, pady=(0, 10))
-
-        txt_box = tk.Text(
-            report_frame,
-            wrap="word",
-            font=(FONT_FAMILY, 9),
-            padx=12,
-            pady=10,
-            bg="#FFFFFF",
-            fg="#0F172A",
-            relief="flat",
-            highlightthickness=0
-        )
-        sb_txt = ttk.Scrollbar(report_frame, orient="vertical", command=txt_box.yview)
-        txt_box.configure(yscrollcommand=sb_txt.set)
-        txt_box.pack(side="left", fill="both", expand=True)
-        sb_txt.pack(side="right", fill="y")
-
-        self.generated_text_report = self._generate_report_text()
-        txt_box.insert(tk.END, self.generated_text_report)
-        txt_box.configure(state="disabled")
-
-        # 5. Alt Buton Çubuğu
+        # 5. Alt Buton Çubuğu (Önce pack edilir)
         btn_bar = ctk.CTkFrame(content, fg_color="transparent")
-        btn_bar.pack(fill="x")
+        btn_bar.pack(fill="x", side="bottom", pady=(10, 0))
 
         self.lbl_copy_status = ctk.CTkLabel(btn_bar, text="", font=(FONT_FAMILY, 9), text_color=COLOR_SUCCESS)
         self.lbl_copy_status.pack(side="left")
@@ -1771,6 +1746,31 @@ class SubstitutionFairnessDialog(ctk.CTkToplevel):
             command=self._copy_to_clipboard
         )
         btn_copy.pack(side="right")
+
+        # 4. Detaylı Metin Rapor Kutusu
+        report_frame = ctk.CTkFrame(content, fg_color="#FFFFFF", corner_radius=8, border_width=1, border_color=COLOR_BORDER)
+        report_frame.pack(fill="both", expand=True)
+
+        txt_box = tk.Text(
+            report_frame,
+            wrap="word",
+            height=10,
+            font=(FONT_FAMILY, 9),
+            padx=12,
+            pady=10,
+            bg="#FFFFFF",
+            fg="#0F172A",
+            relief="flat",
+            highlightthickness=0
+        )
+        sb_txt = ttk.Scrollbar(report_frame, orient="vertical", command=txt_box.yview)
+        txt_box.configure(yscrollcommand=sb_txt.set)
+        txt_box.pack(side="left", fill="both", expand=True)
+        sb_txt.pack(side="right", fill="y")
+
+        self.generated_text_report = self._generate_report_text()
+        txt_box.insert(tk.END, self.generated_text_report)
+        txt_box.configure(state="disabled")
 
     def _generate_report_text(self) -> str:
         lines = []
