@@ -21,6 +21,8 @@ from core.logger import logger
 from ui.timetable_export_dialog import TimetableExportDialog
 from ui.ek_ders_dialog import EkDersMonthlySummaryDialog
 from ui.monthly_schedule_dialog import MonthlyScheduleDialog
+from ui import theme
+from ui.icons import get_icon
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_PRIMARY_HOVER,
     COLOR_SUCCESS, COLOR_BORDER, COLOR_BORDER_STRONG,
@@ -53,13 +55,41 @@ class ModernReportErrorDialog(ctk.CTkToplevel):
         self.detail_text = detail.strip()
         self.is_detail_expanded = False
 
-        self.geometry("480x260")
-        self.minsize(440, 240)
-        self.resizable(False, False)
-        self.configure(fg_color="#FFFFFF")
+        mode = theme.get_theme_mode()
+        self._mode = mode
+        if mode == "dark":
+            self._surface_bg = "#1E293B"
+            self._tip_bg = "#172033"
+            self._border_col = "#334155"
+            self._title_col = "#F87171"
+            self._body_col = "#CBD5E1"
+            self._muted_col = "#94A3B8"
+            self._hover_col = "#334155"
+            self._badge_bg = "#451A03"
+            self._badge_fg = "#FBBF24"
+            self._accent_col = "#EF4444"
+        else:
+            self._surface_bg = "#FFFFFF"
+            self._tip_bg = "#F8FAFC"
+            self._border_col = "#E2E8F0"
+            self._title_col = "#DC2626"
+            self._body_col = "#334155"
+            self._muted_col = "#475569"
+            self._hover_col = "#F1F5F9"
+            self._badge_bg = "#FFFBEB"
+            self._badge_fg = "#D97706"
+            self._accent_col = "#DC2626"
 
-        self.transient(parent.winfo_toplevel())
-        self.grab_set()
+        self.geometry("490x285")
+        self.minsize(450, 260)
+        self.resizable(False, False)
+        self.configure(fg_color=self._surface_bg)
+
+        try:
+            self.transient(parent.winfo_toplevel())
+            self.grab_set()
+        except Exception:
+            pass
 
         self._build_ui(title, message)
         self._center_window(parent)
@@ -80,19 +110,23 @@ class ModernReportErrorDialog(ctk.CTkToplevel):
             pass
 
     def _build_ui(self, title_text: str, message_text: str):
-        content_frame = ctk.CTkFrame(self, fg_color="#FFFFFF", corner_radius=0)
+        accent_bar = ctk.CTkFrame(self, fg_color=self._accent_col, height=3, corner_radius=0)
+        accent_bar.pack(side="top", fill="x")
+
+        content_frame = ctk.CTkFrame(self, fg_color=self._surface_bg, corner_radius=0)
         content_frame.pack(fill="both", expand=True, padx=24, pady=20)
 
-        # Üst İkon ve Başlık
+        # Üst İkon Rozeti ve Başlık
         header_row = ctk.CTkFrame(content_frame, fg_color="transparent")
-        header_row.pack(fill="x", pady=(0, 10))
+        header_row.pack(fill="x", pady=(0, 12))
 
-        lbl_icon = ctk.CTkLabel(
-            header_row,
-            text="⚠️",
-            font=ctk.CTkFont(size=24)
-        )
-        lbl_icon.pack(side="left", padx=(0, 12))
+        badge = ctk.CTkFrame(header_row, fg_color=self._badge_bg, corner_radius=12, width=42, height=42)
+        badge.pack(side="left", anchor="nw", padx=(0, 14))
+        badge.pack_propagate(False)
+
+        icon_img = get_icon("alert_triangle", color=self._badge_fg, size=22, master=self)
+        lbl_icon = ctk.CTkLabel(badge, text="", image=icon_img)
+        lbl_icon.pack(expand=True)
 
         title_box = ctk.CTkFrame(header_row, fg_color="transparent")
         title_box.pack(side="left", fill="x", expand=True)
@@ -101,7 +135,7 @@ class ModernReportErrorDialog(ctk.CTkToplevel):
             title_box,
             text=title_text,
             font=ctk.CTkFont(family=FONT_FAMILY, size=15, weight="bold"),
-            text_color="#DC2626",
+            text_color=self._title_col,
             anchor="w"
         )
         lbl_title.pack(anchor="w")
@@ -110,29 +144,29 @@ class ModernReportErrorDialog(ctk.CTkToplevel):
             title_box,
             text=message_text,
             font=ctk.CTkFont(family=FONT_FAMILY, size=13),
-            text_color="#334155",
+            text_color=self._body_col,
             anchor="w",
-            wraplength=340,
+            wraplength=355,
             justify="left"
         )
-        lbl_msg.pack(anchor="w", pady=(2, 0))
+        lbl_msg.pack(anchor="w", pady=(3, 0))
 
         # Yardım İpucu
         tip_frame = ctk.CTkFrame(
             content_frame,
-            fg_color="#F8FAFC",
-            corner_radius=6,
+            fg_color=self._tip_bg,
+            corner_radius=8,
             border_width=1,
-            border_color="#E2E8F0"
+            border_color=self._border_col
         )
         tip_frame.pack(fill="x", pady=(0, 12), ipady=6, ipadx=8)
 
         lbl_tip = ctk.CTkLabel(
             tip_frame,
-            text="💡 İpucu: Oluşturulacak dosya başka bir programda (Acrobat, Excel vb.) açıksa lütfen kapatıp tekrar deneyiniz.",
+            text="İpucu: Oluşturulacak dosya başka bir programda (Acrobat, Excel vb.) açıksa lütfen kapatıp tekrar deneyiniz.",
             font=ctk.CTkFont(family=FONT_FAMILY, size=12),
-            text_color="#475569",
-            wraplength=400,
+            text_color=self._muted_col,
+            wraplength=405,
             justify="left"
         )
         lbl_tip.pack(anchor="w", padx=6)
@@ -142,10 +176,10 @@ class ModernReportErrorDialog(ctk.CTkToplevel):
             self.btn_toggle_detail = ctk.CTkButton(
                 content_frame,
                 text="▼ Teknik ayrıntıları göster",
-                font=ctk.CTkFont(family=FONT_FAMILY, size=12),
+                font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
                 fg_color="transparent",
-                hover_color="#F1F5F9",
-                text_color="#475569",
+                hover_color=self._hover_col,
+                text_color=self._muted_col,
                 height=26,
                 anchor="w",
                 command=self._toggle_detail
@@ -154,12 +188,12 @@ class ModernReportErrorDialog(ctk.CTkToplevel):
 
             self.detail_box = ctk.CTkTextbox(
                 content_frame,
-                height=70,
-                font=ctk.CTkFont(family="Consolas", size=12),
-                fg_color="#F8FAFC",
-                text_color="#334155",
+                height=74,
+                font=ctk.CTkFont(family="Consolas", size=11),
+                fg_color=self._tip_bg,
+                text_color=self._body_col,
                 border_width=1,
-                border_color="#E2E8F0",
+                border_color=self._border_col,
                 wrap="word"
             )
             self.detail_box.insert("1.0", self.detail_text)
@@ -172,15 +206,15 @@ class ModernReportErrorDialog(ctk.CTkToplevel):
         btn_close = ctk.CTkButton(
             btn_row,
             text="Kapat",
-            font=ctk.CTkFont(family=FONT_FAMILY, size=13, weight="bold"),
-            fg_color="#F8FAFC",
-            hover_color="#F1F5F9",
-            text_color="#334155",
+            font=ctk.CTkFont(family=FONT_FAMILY, size=12.5, weight="bold"),
+            fg_color=self._tip_bg,
+            hover_color=self._hover_col,
+            text_color=self._body_col,
             border_width=1,
-            border_color="#CBD5E1",
+            border_color=self._border_col,
             height=34,
-            width=90,
-            corner_radius=6,
+            width=92,
+            corner_radius=8,
             command=self.destroy
         )
         btn_close.pack(side="right", padx=(8, 0))
@@ -189,13 +223,13 @@ class ModernReportErrorDialog(ctk.CTkToplevel):
             btn_retry = ctk.CTkButton(
                 btn_row,
                 text="Tekrar Dene",
-                font=ctk.CTkFont(family=FONT_FAMILY, size=13, weight="bold"),
+                font=ctk.CTkFont(family=FONT_FAMILY, size=12.5, weight="bold"),
                 fg_color=COLOR_PRIMARY,
                 hover_color=COLOR_PRIMARY_HOVER,
                 text_color="#FFFFFF",
                 height=34,
-                width=110,
-                corner_radius=6,
+                width=114,
+                corner_radius=8,
                 command=self._do_retry
             )
             btn_retry.pack(side="right")
@@ -204,12 +238,12 @@ class ModernReportErrorDialog(ctk.CTkToplevel):
         self.is_detail_expanded = not self.is_detail_expanded
         if self.is_detail_expanded:
             self.btn_toggle_detail.configure(text="▲ Teknik ayrıntıları gizle")
-            self.geometry("480x350")
+            self.geometry("490x375")
             self.detail_box.pack(fill="x", pady=(0, 10))
         else:
             self.btn_toggle_detail.configure(text="▼ Teknik ayrıntıları göster")
             self.detail_box.pack_forget()
-            self.geometry("480x260")
+            self.geometry("490x285")
 
     def _do_retry(self):
         cb = self.retry_callback

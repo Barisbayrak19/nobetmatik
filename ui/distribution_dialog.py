@@ -3,7 +3,8 @@ Otomatik Nöbet Dağıtımı ve Önizleme Ekranı (Tek Ana Pencere Uyumlu View &
 Adalet analizi, kullanıcı tarafından seçilebilir dağıtım ilkeleri ve onaylı uygulama.
 """
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
+from ui import dialogs as messagebox
 from typing import Callable, Optional, List, Dict
 from core.models import Assignment, DutyFairnessReport
 from core.database import Database
@@ -418,7 +419,13 @@ class DistributionView(ttk.Frame):
             messagebox.showwarning("Uyarı", "Uygulanacak bir dağıtım önizlemesi bulunamadı.", parent=self)
             return
 
-        if messagebox.askyesno("Onay", "Hesaplanan dağıtım haftalık çizelgeye kaydedilecek. Onaylıyor musunuz?", parent=self):
+        if messagebox.askyesno(
+            "Onay",
+            "Hesaplanan dağıtım haftalık çizelgeye kaydedilecek. Onaylıyor musunuz?",
+            parent=self,
+            yes_text="Dağıtımı Uygula",
+            no_text="Vazgeç",
+        ):
             self.scheduler.apply_schedule(self.preview_assignments)
             
             # Görevlendirme sonucunda ne kadar adil olduğumuzu gösteren detaylı karne penceresi

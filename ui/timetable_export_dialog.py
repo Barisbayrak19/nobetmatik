@@ -7,7 +7,8 @@ import os
 import subprocess
 import datetime
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog
+from ui import dialogs as messagebox
 from pathlib import Path
 from typing import Optional, List, Dict
 

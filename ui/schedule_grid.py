@@ -3,7 +3,8 @@ Haftalık Nöbet Çizelgesi Tablosu
 Sürükle-bırak (Drag & Drop), Takas (Swap), Sabitleme ve Sağ Tık Alternatifi.
 """
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
+from ui import dialogs as messagebox
 import customtkinter as ctk
 import datetime
 from typing import Dict, Tuple, Optional, Callable, List, Any
@@ -18,24 +19,21 @@ from ui.theme import (
     COLOR_BORDER, COLOR_BORDER_STRONG, COLOR_TEXT_MAIN, COLOR_TEXT_MUTED,
     COLOR_FIXED, COLOR_FIXED_BORDER, COLOR_CELL_BG, COLOR_CELL_EMPTY, COLOR_CELL_HOVER, COLOR_CELL_DRAG,
     COLOR_CELL_SELECTED, COLOR_CELL_SELECTED_BORDER, COLOR_BADGE_FREE, COLOR_BADGE_FREE_TXT,
-    FONT_FAMILY, FONT_SIZE_BASE, GRID_BORDER_COLOR, GRID_BORDER_WIDTH, GRID_RELIEF
+    FONT_FAMILY, FONT_SIZE_BASE, GRID_BORDER_COLOR, GRID_BORDER_WIDTH, GRID_RELIEF,
+    to_title_case
 )
 
 TURKISH_MONTHS = ["", "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
 
-def to_title_case(text: str) -> str:
-    """Türkçe karakterleri gözeterek metni Başlık Düzeni (Title Case) formatına dönüştürür."""
-    if not text:
-        return ""
-    words = text.strip().split()
-    result = []
-    for w in words:
-        if not w:
-            continue
-        first = w[0].replace('i', 'İ').replace('ı', 'I').upper()
-        rest = w[1:].replace('I', 'ı').replace('İ', 'i').lower()
-        result.append(first + rest)
-    return " ".join(result)
+
+def _get_location_accent_color(loc_name: str) -> str:
+    """Nöbet yeri türüne göre sütun üstü kategorik vurgu rengini döner."""
+    lower = (loc_name or "").replace("İ", "i").replace("I", "ı").lower()
+    if any(k in lower for k in ("bahçe", "bahce", "avlu", "dış", "saha", "kapı", "giriş kapı")):
+        return theme.tok("loc_yard_accent")
+    if any(k in lower for k in ("kat", "zemin", "giriş", "bodrum", "koridor")):
+        return theme.tok("loc_floor_accent")
+    return theme.tok("loc_special_accent")
 
 def format_branch_display(branch: str) -> str:
     """Branş metnini döndürür; metni kesmeden veya kırpmadan tam olarak korur."""
@@ -169,10 +167,17 @@ class TeacherInfoPopover:
         tw.wm_geometry(f"+{target_x}+{target_y}")
         tw.attributes("-topmost", True)
 
+        pop_surf = theme.tok("surface")
+        pop_subtle = theme.tok("surface_subtle")
+        pop_border = theme.tok("border")
+        pop_txt = theme.tok("text_secondary")
+        pop_muted = theme.tok("text_muted")
+        pop_succ = theme.tok("success_text")
+
         main_box = tk.Frame(
             tw,
-            bg="#FFFFFF",
-            highlightbackground="#E5E5EA",
+            bg=pop_surf,
+            highlightbackground=pop_border,
             highlightthickness=1,
             relief="flat",
             bd=0
@@ -184,7 +189,7 @@ class TeacherInfoPopover:
         loc_name = self.cell.location.name
         branch_str = t.branch if t.branch else "Genel"
 
-        # 1. Başlık Alanı (Koyu Lacivert #1E293B, beyaz metin, kapat butonu)
+        # 1. Başlık Alanı
         header_fr = tk.Frame(main_box, bg="#1C1C1E", padx=10, pady=6)
         header_fr.pack(fill="x")
 
@@ -193,7 +198,7 @@ class TeacherInfoPopover:
 
         lbl_tname = tk.Label(
             top_row,
-            text=f"👤 {to_title_case(t.name)}",
+            text=to_title_case(t.name),
             font=(FONT_FAMILY, 9, "bold"),
             fg="#F8FAFC",
             bg="#1C1C1E",
@@ -205,20 +210,20 @@ class TeacherInfoPopover:
             top_row,
             text="✕",
             font=(FONT_FAMILY, 9, "bold"),
-            fg="#86868B",
+            fg="#94A3B8",
             bg="#1C1C1E",
             cursor="hand2"
         )
         btn_close.pack(side="right")
         btn_close.bind("<Button-1>", lambda e: self.hide())
         btn_close.bind("<Enter>", lambda e: btn_close.configure(fg="#FF3B30"))
-        btn_close.bind("<Leave>", lambda e: btn_close.configure(fg="#86868B"))
+        btn_close.bind("<Leave>", lambda e: btn_close.configure(fg="#94A3B8"))
 
         lbl_sub = tk.Label(
             header_fr,
-            text=f"◉ {branch_str}  •  📍 {loc_name} ({day_name})",
+            text=f"{branch_str}  •  {loc_name} ({day_name})",
             font=(FONT_FAMILY, 8),
-            fg="#86868B",
+            fg="#94A3B8",
             bg="#1C1C1E",
             anchor="w"
         )
@@ -228,15 +233,15 @@ class TeacherInfoPopover:
         lessons = self.cell.controller.get_teacher_schedule(t.id, day_name)
         free_count = 0
 
-        list_container = tk.Frame(main_box, bg="#FFFFFF", padx=6, pady=4)
+        list_container = tk.Frame(main_box, bg=pop_surf, padx=6, pady=4)
         list_container.pack(fill="both", expand=True)
 
         needs_scroll = len(lessons) > 5
         if needs_scroll:
             canvas_h = min(120, len(lessons) * 22)
-            l_canvas = tk.Canvas(list_container, bg="#FFFFFF", height=canvas_h, width=pop_w - 24, highlightthickness=0)
+            l_canvas = tk.Canvas(list_container, bg=pop_surf, height=canvas_h, width=pop_w - 24, highlightthickness=0)
             l_scroll = tk.Scrollbar(list_container, orient="vertical", command=l_canvas.yview, width=8)
-            l_frame = tk.Frame(l_canvas, bg="#FFFFFF")
+            l_frame = tk.Frame(l_canvas, bg=pop_surf)
             l_canvas.create_window((0, 0), window=l_frame, anchor="nw")
             l_canvas.configure(yscrollcommand=l_scroll.set)
             l_frame.bind("<Configure>", lambda e: l_canvas.configure(scrollregion=l_canvas.bbox("all")))
@@ -251,17 +256,17 @@ class TeacherInfoPopover:
             period_times = ctrl_db.get_period_times() if (ctrl_db and hasattr(ctrl_db, "get_period_times")) else PERIOD_TIMES
             for l in lessons:
                 time_str = period_times.get(l.period, "")
-                r_item = tk.Frame(parent_for_rows, bg="#FFFFFF")
+                r_item = tk.Frame(parent_for_rows, bg=pop_surf)
                 r_item.pack(fill="x", pady=1)
 
                 if l.is_free:
                     free_count += 1
                     lbl_row = tk.Label(
                         r_item,
-                        text=f"  {l.period}. Ders ({time_str}): 🟢 BOŞ DERS",
+                        text=f"  {l.period}. Ders ({time_str}): BOŞ DERS",
                         font=(FONT_FAMILY, 8, "bold"),
-                        fg="#15803D",
-                        bg="#FFFFFF",
+                        fg=pop_succ,
+                        bg=pop_surf,
                         anchor="w"
                     )
                 else:
@@ -270,8 +275,8 @@ class TeacherInfoPopover:
                         r_item,
                         text=f"  {l.period}. Ders ({time_str}): {c_text}",
                         font=(FONT_FAMILY, 8),
-                        fg="#334155",
-                        bg="#FFFFFF",
+                        fg=pop_txt,
+                        bg=pop_surf,
                         anchor="w"
                     )
                 lbl_row.pack(fill="x")
@@ -280,23 +285,23 @@ class TeacherInfoPopover:
                 parent_for_rows,
                 text="  Bugün kayıtlı ders programı bulunmuyor.",
                 font=(FONT_FAMILY, 8, "italic"),
-                fg="#64748B",
-                bg="#FFFFFF",
+                fg=pop_muted,
+                bg=pop_surf,
                 pady=4
             )
             lbl_empty.pack(fill="x")
 
         # 3. Alt Özet Çubuğu
-        foot_fr = tk.Frame(main_box, bg="#F8FAFC", padx=10, pady=4, highlightbackground="#E2E8F0", highlightthickness=1)
+        foot_fr = tk.Frame(main_box, bg=pop_subtle, padx=10, pady=4, highlightbackground=pop_border, highlightthickness=1)
         foot_fr.pack(fill="x")
 
-        lock_txt = " • 🔒 Sabit" if self.cell.assignment.fixed else ""
+        lock_txt = " • Sabit" if self.cell.assignment.fixed else ""
         lbl_summary = tk.Label(
             foot_fr,
-            text=f"🟢 Boş Ders: {free_count} Saat{lock_txt}",
+            text=f"Boş Ders: {free_count} Saat{lock_txt}",
             font=(FONT_FAMILY, 8, "bold"),
-            fg="#15803D" if free_count > 0 else "#64748B",
-            bg="#F8FAFC",
+            fg=pop_succ if free_count > 0 else pop_muted,
+            bg=pop_subtle,
             anchor="w"
         )
         lbl_summary.pack(fill="x")
@@ -392,6 +397,8 @@ class CellWidget(ctk.CTkFrame):
         self._is_dragging = False
         self._press_x_root = 0
         self._press_y_root = 0
+        self._last_wrap = 0
+        self._wrap_after_id = None
         self._bg_sync_widgets: List[tk.Widget] = []
 
         card_bg = self._default_bg()
@@ -408,29 +415,76 @@ class CellWidget(ctk.CTkFrame):
 
         self._build_ui()
         self._bind_events()
+        self.bind("<Configure>", self._on_cell_resize, add="+")
+        self.bind("<Destroy>", self._on_cell_destroy, add="+")
         self.tooltip = TeacherInfoPopover(self)
         self.popover = self.tooltip
 
+    def _on_cell_destroy(self, event=None):
+        if getattr(self, "_wrap_after_id", None):
+            try:
+                self.after_cancel(self._wrap_after_id)
+            except Exception:
+                pass
+            self._wrap_after_id = None
+
+    def _apply_wrap(self, avail: int):
+        self._wrap_after_id = None
+        if abs(avail - getattr(self, "_last_wrap", 0)) < 4:
+            return
+        self._last_wrap = avail
+        for lbl_attr in ("lbl_name", "lbl_branch"):
+            lbl = getattr(self, lbl_attr, None)
+            if lbl is not None:
+                try:
+                    lbl.configure(wraplength=avail)
+                except Exception:
+                    pass
+
+    def _on_cell_resize(self, event):
+        """Kart genişliğine göre isim ve branş metinlerinin wraplength değerini debounced günceller."""
+        w = getattr(event, "width", 0)
+        if w <= 20:
+            return
+        avail = max(80, w - 16)
+        if abs(avail - getattr(self, "_last_wrap", 0)) < 4:
+            return
+        # Sentetik test event'lerinde senkron, gerçek Tk olaylarında titreşimsiz debounce uygula
+        if not hasattr(event, "widget"):
+            self._apply_wrap(avail)
+            return
+        if getattr(self, "_wrap_after_id", None):
+            try:
+                self.after_cancel(self._wrap_after_id)
+            except Exception:
+                pass
+        try:
+            self._wrap_after_id = self.after(45, lambda a=avail: self._apply_wrap(a))
+        except Exception:
+            self._wrap_after_id = None
+
     def _default_bg(self) -> str:
         if getattr(self, "is_closed", False):
-            return "#E2E8F0"
+            return theme.tok("closed_bg")
         if self.assignment.fixed:
-            return COLOR_FIXED
+            return theme.tok("fixed_bg")
         elif self.teacher:
             if getattr(self, "is_today", False):
-                return "#ECFDF5"  # Belirgin ferah nane zemin
-            return COLOR_CARD
+                return theme.tok("today_bg")
+            return theme.tok("surface")
         if getattr(self, "is_today", False):
-            return "#F0FDF4"
-        return COLOR_CELL_EMPTY
+            return theme.tok("today_bg")
+        return theme.tok("cell_empty_bg")
 
     def _default_border(self) -> str:
         if getattr(self, "is_closed", False):
-            return "#94A3B8"
+            return theme.tok("closed_border")
         if self.assignment.fixed:
-            return COLOR_FIXED_BORDER
+            return theme.tok("fixed_border")
         if getattr(self, "is_today", False):
-            return "#059669"  # Canlı ve net zümrüt sınırı
+            return theme.tok("today_border")
+        if theme.get_theme_mode() == "dark":
+            return theme.tok("border")
         return theme.GRID_BORDER_COLOR
 
     def configure(self, **kwargs):
@@ -466,15 +520,17 @@ class CellWidget(ctk.CTkFrame):
     def set_selected(self, selected: bool):
         self.is_selected = selected
         if selected:
+            sel_bg = theme.tok("cell_selected_bg")
+            sel_border = theme.COLOR_CELL_SELECTED_BORDER if theme.get_theme_mode() == "light" else theme.tok("cell_selected_border")
             self.configure(
-                fg_color=theme.COLOR_CELL_SELECTED,
-                border_color=theme.COLOR_CELL_SELECTED_BORDER,
+                fg_color=sel_bg,
+                border_color=sel_border,
                 border_width=2
             )
             if hasattr(self, "empty_card") and not self.teacher:
-                self.empty_card.configure(fg_color="#DBEAFE", border_color="#2563EB")
+                self.empty_card.configure(fg_color=theme.tok("accent_soft_hover"), border_color=sel_border)
                 if hasattr(self, "lbl_empty"):
-                    self.lbl_empty.configure(fg_color="#DBEAFE")
+                    self.lbl_empty.configure(fg_color=theme.tok("accent_soft_hover"))
         else:
             bg_col = self._default_bg()
             border_col = self._default_border()
@@ -485,11 +541,11 @@ class CellWidget(ctk.CTkFrame):
                 border_width=bw
             )
             if hasattr(self, "empty_card") and not self.teacher:
-                self.empty_card.configure(fg_color="#F8FAFC", border_color="#CBD5E1")
+                self.empty_card.configure(fg_color=theme.tok("cell_empty_bg"), border_color=theme.tok("cell_empty_border"))
                 if hasattr(self, "lbl_empty"):
-                    self.lbl_empty.configure(fg_color="#F8FAFC")
+                    self.lbl_empty.configure(fg_color=theme.tok("cell_empty_bg"))
             if hasattr(self, "closed_card") and getattr(self, "is_closed", False):
-                self.closed_card.configure(fg_color="#E2E8F0", border_color="#CBD5E1")
+                self.closed_card.configure(fg_color=theme.tok("closed_inner_bg"), border_color=theme.tok("closed_inner_border"))
 
     def _build_ui(self):
         bg_color = getattr(self, "_card_bg", self._default_bg())
@@ -504,52 +560,57 @@ class CellWidget(ctk.CTkFrame):
         f_empty = fonts.get("empty") or ctk.CTkFont(family=theme.FONT_FAMILY, size=max(12, theme.FONT_SIZE_TEACHER - 2), weight="bold")
 
         if self.assignment.fixed and not getattr(self, "is_closed", False):
-            # Üst Küçük Rozet (Sadece Sabit Kilitliyse göster - ferah aralıklarla)
+            # Üst Küçük Rozet (Sadece Sabit Kilitliyse göster)
+            lock_bg = theme.tok("fixed_badge_bg")
+            lock_border = theme.tok("fixed_badge_border")
+            lock_txt = theme.tok("fixed_badge_text")
             self.top_bar = _FastFrame(self, fg_color=bg_color)
             self.top_bar.pack(fill="x", padx=6, pady=(3, 1))
             self._bg_sync_widgets.append(self.top_bar)
             self.badge_lock = _FastFrame(
                 self.top_bar,
-                fg_color="#FFF8ED",
+                fg_color=lock_bg,
                 border_width=1,
-                border_color="#FF9500",
+                border_color=lock_border,
                 height=18
             )
             self.badge_lock.pack(side="left")
             self.lbl_lock = _FastLabel(
                 self.badge_lock,
-                text="🔒 Sabit",
+                text="Sabit",
                 font=f_lock,
-                fg_color="#FFF8ED",
-                text_color="#B45309"
+                fg_color=lock_bg,
+                text_color=lock_txt
             )
-            self.lbl_lock.pack(padx=5, pady=1)
+            self.lbl_lock.pack(padx=6, pady=1)
 
         # Dikey ortalanmış içerik kutusu
         self.center_box = _FastFrame(self, fg_color=bg_color)
-        self.center_box.pack(expand=True, fill="both", padx=4, pady=(2, 2))
+        self.center_box.pack(expand=True, fill="both", padx=6, pady=(3, 4))
         self._bg_sync_widgets.append(self.center_box)
 
         if getattr(self, "is_closed", False):
-            # Kapalı Gün + Nöbet Yeri Slotu
+            c_bg = theme.tok("closed_inner_bg")
+            c_border = theme.tok("closed_inner_border")
+            c_txt = theme.tok("closed_text")
             self.closed_card = _FastFrame(
                 self.center_box,
-                fg_color="#E2E8F0",
+                fg_color=c_bg,
                 border_width=1,
-                border_color="#CBD5E1",
+                border_color=c_border,
                 cursor="hand2"
             )
-            self.closed_card.pack(expand=True, fill="both", padx=6, pady=8)
+            self.closed_card.pack(expand=True, fill="both", padx=4, pady=6)
 
-            self.closed_inner = _FastFrame(self.closed_card, fg_color="#E2E8F0")
+            self.closed_inner = _FastFrame(self.closed_card, fg_color=c_bg)
             self.closed_inner.pack(expand=True)
 
             self.lbl_closed = _FastLabel(
                 self.closed_inner,
-                text="🚫 Kapalı",
+                text="Kapalı",
                 font=f_closed,
-                fg_color="#E2E8F0",
-                text_color="#475569",
+                fg_color=c_bg,
+                text_color=c_txt,
                 cursor="hand2"
             )
             self.lbl_closed.pack(pady=(2, 1))
@@ -558,14 +619,14 @@ class CellWidget(ctk.CTkFrame):
                 self.closed_inner,
                 text=f"Her {self.day.name} kapalı",
                 font=f_closed_sub,
-                fg_color="#E2E8F0",
-                text_color="#64748B",
+                fg_color=c_bg,
+                text_color=theme.tok("text_muted"),
                 cursor="hand2"
             )
             self.lbl_closed_sub.pack()
 
         elif self.teacher:
-            # 1. Satır: İsim (2 satıra sarkan uzun isimlerin hizayı bozmaması için sabit min-h kutusu)
+            # 1. Satır: İsim (2 satıra sarkan uzun isimlerin hizayı bozmaması için sabit 38px kutu)
             name_text = to_title_case(self.teacher.name)
             self.name_container = _FastFrame(self.center_box, fg_color=bg_color, height=38)
             self.name_container.pack(fill="x", pady=(0, 1))
@@ -577,15 +638,15 @@ class CellWidget(ctk.CTkFrame):
                 text=name_text,
                 font=f_teacher,
                 fg_color=bg_color,
-                text_color="#0F172A",
-                wraplength=135,
+                text_color=theme.tok("text_primary"),
+                wraplength=150,
                 justify="center",
                 cursor="hand2"
             )
             self.lbl_name.pack(expand=True, fill="both")
             self._bg_sync_widgets.append(self.lbl_name)
 
-            # 2. Satır: Branş Bilgisi (Yüksek kontrastlı Slate-500)
+            # 2. Satır: Branş Bilgisi
             branch_raw = self.teacher.branch if self.teacher.branch else ""
             branch_disp = format_branch_display(branch_raw)
             if branch_disp:
@@ -594,33 +655,30 @@ class CellWidget(ctk.CTkFrame):
                     text=branch_disp,
                     font=f_branch,
                     fg_color=bg_color,
-                    text_color="#64748B",
-                    wraplength=135,
+                    text_color=theme.tok("text_muted"),
+                    wraplength=150,
                     justify="center",
                     cursor="hand2"
                 )
-                self.lbl_branch.pack(fill="x", pady=(0, 2))
+                self.lbl_branch.pack(fill="x", pady=(0, 3))
                 self._bg_sync_widgets.append(self.lbl_branch)
 
-            # 3. Satır: Boş Ders Rozeti (Yüksek kontrastlı Slate-100 zemin ve net çerçeve)
+            # 3. Satır: Boş Ders Rozeti (Çerçevesiz yumuşak pastel kapsül)
             free_periods = self.controller.get_teacher_free_periods(self.teacher.id, self.day.name)
             if free_periods:
                 free_str = ", ".join(map(str, free_periods))
                 badge_text = f"Boş: {free_str}. Ders"
-                badge_bg = "#F1F5F9"
-                badge_fg = "#1E293B"
-                badge_border = "#CBD5E1"
+                badge_bg = theme.tok("badge_free_bg")
+                badge_fg = theme.tok("badge_free_text")
             else:
                 badge_text = "Tüm saatler dolu"
-                badge_bg = "#F8FAFC"
-                badge_fg = "#64748B"
-                badge_border = "#CBD5E1"
+                badge_bg = theme.tok("badge_free_bg")
+                badge_fg = theme.tok("text_muted")
 
             self.badge_free = _FastFrame(
                 self.center_box,
                 fg_color=badge_bg,
-                border_width=1,
-                border_color=badge_border
+                border_width=0
             )
             self.badge_free.pack(pady=(0, 2))
             self.lbl_free = _FastLabel(
@@ -629,27 +687,30 @@ class CellWidget(ctk.CTkFrame):
                 font=f_small,
                 fg_color=badge_bg,
                 text_color=badge_fg,
+                justify="center",
                 cursor="hand2"
             )
-            self.lbl_free.pack(padx=6, pady=2)
+            self.lbl_free.pack(padx=8, pady=2)
 
         else:
             # Boş Slot - Modern Tactile Dropzone Kapsülü
+            empty_bg = theme.tok("cell_empty_bg")
+            empty_border = theme.tok("cell_empty_border")
             self.empty_card = _FastFrame(
                 self.center_box,
-                fg_color="#F8FAFC",
+                fg_color=empty_bg,
                 border_width=1,
-                border_color="#CBD5E1",
+                border_color=empty_border,
                 cursor="hand2"
             )
-            self.empty_card.pack(expand=True, fill="both", padx=6, pady=8)
+            self.empty_card.pack(expand=True, fill="both", padx=4, pady=6)
 
             self.lbl_empty = _FastLabel(
                 self.empty_card,
                 text="+ Nöbetçi Ata",
                 font=f_empty,
-                fg_color="#F8FAFC",
-                text_color=theme.COLOR_CELL_EMPTY_TXT,
+                fg_color=empty_bg,
+                text_color=theme.tok("cell_empty_text"),
                 cursor="hand2"
             )
             self.lbl_empty.pack(expand=True, pady=4)
@@ -697,17 +758,17 @@ class CellWidget(ctk.CTkFrame):
     def _on_hover_enter(self, event=None):
         if not self.is_selected and not self.assignment.fixed:
             if getattr(self, "is_closed", False):
-                self.configure(border_color="#64748B")
+                self.configure(border_color=theme.tok("border_strong"))
             elif getattr(self, "is_today", False):
-                self.configure(fg_color="#E6FAF0", border_color="#059669")
+                self.configure(fg_color=theme.tok("today_hover_bg"), border_color=theme.tok("today_day_border"))
             elif self.teacher:
-                self.configure(fg_color="#F8FAFC", border_color="#94A3B8")
+                self.configure(fg_color=theme.tok("surface_hover"), border_color=theme.tok("border_strong"))
             else:
-                self.configure(fg_color="#EFF6FF", border_color="#93C5FD")
+                self.configure(fg_color=theme.tok("accent_soft"), border_color=theme.tok("accent"))
                 if hasattr(self, "empty_card"):
-                    self.empty_card.configure(fg_color="#DBEAFE", border_color="#2563EB")
+                    self.empty_card.configure(fg_color=theme.tok("accent_soft_hover"), border_color=theme.tok("accent"))
                     if hasattr(self, "lbl_empty"):
-                        self.lbl_empty.configure(fg_color="#DBEAFE", text_color="#1D4ED8")
+                        self.lbl_empty.configure(fg_color=theme.tok("accent_soft_hover"), text_color=theme.tok("accent_soft_text"))
 
     def _on_hover_leave(self, event=None):
         if not self.is_selected:
@@ -716,9 +777,9 @@ class CellWidget(ctk.CTkFrame):
             bw = max(2, theme.GRID_BORDER_WIDTH) if (getattr(self, "is_today", False) and not getattr(self, "is_closed", False)) else theme.GRID_BORDER_WIDTH
             self.configure(fg_color=bg_col, border_color=border_col, border_width=bw)
             if hasattr(self, "empty_card") and not self.teacher:
-                self.empty_card.configure(fg_color="#F8FAFC", border_color="#CBD5E1")
+                self.empty_card.configure(fg_color=theme.tok("cell_empty_bg"), border_color=theme.tok("cell_empty_border"))
                 if hasattr(self, "lbl_empty"):
-                    self.lbl_empty.configure(fg_color="#F8FAFC", text_color=theme.COLOR_CELL_EMPTY_TXT)
+                    self.lbl_empty.configure(fg_color=theme.tok("cell_empty_bg"), text_color=theme.tok("cell_empty_text"))
 
     def _on_info_clicked(self):
         self.controller.select_cell(self, trigger_detail=True)
@@ -765,7 +826,9 @@ class CellWidget(ctk.CTkFrame):
             if messagebox.askyesno(
                 "Slotu Aç",
                 f"'{self.day.name} - {self.location.name}' kalıcı olarak kapalıdır.\nTekrar açmak ister misiniz?",
-                parent=self
+                parent=self,
+                yes_text="Slotu Aç",
+                no_text="Vazgeç",
             ):
                 self.controller.toggle_cell_closed(self, closed=False)
             return
@@ -954,11 +1017,28 @@ class ScheduleGrid(ttk.Frame):
         btn_copy_loc.pack(side="left", padx=4, pady=5)
 
         # Kaydırılabilir tablo konteyneri
-        self.canvas = tk.Canvas(self, bg=COLOR_BG, highlightthickness=0)
-        self.scrollbar_y = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
-        self.scrollbar_x = ttk.Scrollbar(self, orient="horizontal", command=self.canvas.xview)
+        c_bg = theme.tok("canvas_bg")
+        self.canvas = tk.Canvas(self, bg=c_bg, highlightthickness=0)
+        self.scrollbar_y = ctk.CTkScrollbar(
+            self,
+            orientation="vertical",
+            width=10,
+            fg_color=c_bg,
+            button_color=theme.tok("border"),
+            button_hover_color=theme.tok("border_strong"),
+            command=self.canvas.yview,
+        )
+        self.scrollbar_x = ctk.CTkScrollbar(
+            self,
+            orientation="horizontal",
+            height=10,
+            fg_color=c_bg,
+            button_color=theme.tok("border"),
+            button_hover_color=theme.tok("border_strong"),
+            command=self.canvas.xview,
+        )
         
-        self.table_frame = tk.Frame(self.canvas, bg=COLOR_BG, bd=0, relief="flat")
+        self.table_frame = tk.Frame(self.canvas, bg=c_bg, bd=0, relief="flat")
         self.table_frame.bind(
             "<Configure>",
             lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all"))
@@ -1037,6 +1117,17 @@ class ScheduleGrid(ttk.Frame):
 
     def _on_mousewheel(self, event):
         try:
+            if hasattr(event, "x_root") and hasattr(event, "y_root"):
+                w = self.winfo_containing(event.x_root, event.y_root)
+                curr = w
+                inside_grid = False
+                while curr:
+                    if curr is self:
+                        inside_grid = True
+                        break
+                    curr = getattr(curr, "master", None)
+                if not inside_grid:
+                    return
             if event.delta:
                 self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
         except Exception:
@@ -1051,7 +1142,44 @@ class ScheduleGrid(ttk.Frame):
 
     _shift_mousewheel = _on_shift_mousewheel
 
+    def apply_theme(self):
+        """Aktif temaya göre çizelge zeminini ve tüm hücreleri yeniler."""
+        c_bg = theme.tok("canvas_bg")
+        try:
+            self.canvas.configure(bg=c_bg)
+            self.table_frame.configure(bg=c_bg)
+            if hasattr(self, "scrollbar_y"):
+                self.scrollbar_y.configure(
+                    fg_color=c_bg,
+                    button_color=theme.tok("border"),
+                    button_hover_color=theme.tok("border_strong"),
+                )
+            if hasattr(self, "scrollbar_x"):
+                self.scrollbar_x.configure(
+                    fg_color=c_bg,
+                    button_color=theme.tok("border"),
+                    button_hover_color=theme.tok("border_strong"),
+                )
+        except Exception:
+            pass
+        if hasattr(self, "banner_frame") and self.banner_frame:
+            try:
+                b_bg = theme.tok("accent_soft")
+                self.banner_frame.configure(bg=b_bg, highlightbackground=theme.tok("accent_soft_border"))
+                for child in self.banner_frame.winfo_children():
+                    if isinstance(child, tk.Label):
+                        child.configure(bg=b_bg, fg=theme.tok("accent_soft_text"))
+            except Exception:
+                pass
+        self.refresh()
+
     def refresh(self):
+        c_bg = theme.tok("canvas_bg")
+        try:
+            self.canvas.configure(bg=c_bg)
+            self.table_frame.configure(bg=c_bg)
+        except Exception:
+            pass
         self.close_info_popover()
         if self.drag_ghost:
             try:
@@ -1106,30 +1234,32 @@ class ScheduleGrid(ttk.Frame):
             self.banner_frame.pack_forget()
 
         if not days or not locations:
+            surf = theme.tok("surface")
             empty_card = ctk.CTkFrame(
                 self.table_frame,
-                fg_color="#FFFFFF",
+                fg_color=surf,
                 corner_radius=12,
                 border_width=1,
-                border_color="#E2E8F0"
+                border_color=theme.tok("border_subtle")
             )
             empty_card.pack(fill="x", padx=40, pady=48)
 
             inner = ctk.CTkFrame(empty_card, fg_color="transparent")
             inner.pack(padx=24, pady=32)
 
-            lbl_icon = ctk.CTkLabel(
-                inner,
-                text="📍",
-                font=ctk.CTkFont(family=FONT_FAMILY, size=36)
-            )
+            try:
+                from ui.icons import get_icon
+                pin_ic = get_icon("map_pin", color=theme.tok("accent"), size=36, master=self)
+                lbl_icon = ctk.CTkLabel(inner, text="", image=pin_ic)
+            except Exception:
+                lbl_icon = ctk.CTkLabel(inner, text="", font=ctk.CTkFont(family=FONT_FAMILY, size=24))
             lbl_icon.pack(pady=(0, 8))
 
             lbl_title = ctk.CTkLabel(
                 inner,
                 text="Henüz Nöbet Çizelgesi Tanımlanmamış",
                 font=ctk.CTkFont(family=FONT_FAMILY, size=16, weight="bold"),
-                text_color="#1E293B"
+                text_color=theme.tok("text_primary")
             )
             lbl_title.pack(pady=(0, 4))
 
@@ -1137,7 +1267,7 @@ class ScheduleGrid(ttk.Frame):
                 inner,
                 text="Çizelgenin oluşması için en az bir aktif nöbet yeri ve gün tanımlı olmalıdır.\nNöbet yerlerinizi ekleyebilir veya ders programınızı içe aktararak başlayabilirsiniz.",
                 font=ctk.CTkFont(family=FONT_FAMILY, size=12),
-                text_color="#64748B",
+                text_color=theme.tok("text_muted"),
                 justify="center"
             )
             lbl_sub.pack(pady=(0, 16))
@@ -1148,80 +1278,87 @@ class ScheduleGrid(ttk.Frame):
             if hasattr(self, "on_navigate") and self.on_navigate:
                 ctk.CTkButton(
                     btn_box,
-                    text="📍 Nöbet Yerlerini Yönet",
+                    text="Nöbet Yerlerini Yönet",
                     font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
                     height=34,
                     corner_radius=8,
-                    fg_color=COLOR_PRIMARY,
-                    hover_color="#0062D2",
+                    fg_color=theme.tok("accent"),
+                    hover_color=theme.tok("accent_hover"),
                     text_color="#FFFFFF",
                     command=lambda: self.on_navigate("locations")
                 ).pack(side="left", padx=6)
 
                 ctk.CTkButton(
                     btn_box,
-                    text="📥 Excel / aSc İçe Aktar",
+                    text="Excel / aSc İçe Aktar",
                     font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
                     height=34,
                     corner_radius=8,
-                    fg_color="#F1F5F9",
-                    hover_color="#E2E8F0",
-                    text_color="#1E293B",
+                    fg_color=theme.tok("surface_subtle"),
+                    hover_color=theme.tok("surface_hover"),
+                    text_color=theme.tok("text_primary"),
+                    border_width=1,
+                    border_color=theme.tok("border"),
                     command=lambda: self.on_navigate("import")
                 ).pack(side="left", padx=6)
             return
 
         fonts = self._get_grid_fonts()
+        hdr_bg = theme.tok("surface_subtle") if theme.get_theme_mode() == "dark" else "#F1F5F9"
+        hdr_border = theme.tok("border") if theme.get_theme_mode() == "dark" else theme.GRID_BORDER_COLOR
+        hdr_txt = theme.tok("text_primary")
 
-        # Sütun Başlıkları: Günler / Nöbet Yerleri (Apple Canvas #F5F5F7, 1px #E5E5EA)
+        # Sütun Başlıkları: Günler / Nöbet Yerleri
         corner_frame = ctk.CTkFrame(
             self.table_frame,
             corner_radius=theme.GRID_CELL_RADIUS,
-            fg_color="#F1F5F9",
+            fg_color=hdr_bg,
             border_width=theme.GRID_BORDER_WIDTH,
-            border_color=theme.GRID_BORDER_COLOR
+            border_color=hdr_border
         )
         lbl_corner = _FastLabel(
             corner_frame,
             text="Gün / Nöbet Yeri",
             font=fonts["header"],
-            fg_color="#F1F5F9",
-            text_color="#0F172A"
+            fg_color=hdr_bg,
+            text_color=hdr_txt
         )
         lbl_corner.pack(expand=True, fill="both", padx=6, pady=4)
         corner_frame.grid(row=0, column=0, sticky="nsew", padx=3, pady=3)
 
         col_idx = 1
-        # Sütun başlıkları (Nöbet Yerleri ve Slotları - Açık gri-mavi #F1F5F9 zemin, ince border)
+        # Sütun başlıkları (Kategorik renk şeritli)
         loc_col_map: Dict[Tuple[str, int], int] = {}
         for loc in locations:
+            accent_col = _get_location_accent_color(loc.name)
             for slot in range(loc.capacity):
                 slot_label = loc.name
                 if loc.capacity > 1:
                     slot_label += f" ({slot + 1})"
-                icon = get_location_icon(loc.name)
-                
+
                 loc_frame = ctk.CTkFrame(
                     self.table_frame,
                     corner_radius=theme.GRID_CELL_RADIUS,
-                    fg_color="#F1F5F9",
+                    fg_color=hdr_bg,
                     border_width=theme.GRID_BORDER_WIDTH,
-                    border_color=theme.GRID_BORDER_COLOR
+                    border_color=hdr_border
                 )
+                accent_strip = _FastFrame(loc_frame, fg_color=accent_col, height=3)
+                accent_strip.pack(side="top", fill="x", padx=12, pady=(2, 0))
                 loc_display = to_title_case(slot_label)
                 lbl_loc = _FastLabel(
                     loc_frame,
                     text=loc_display,
                     font=fonts["header"],
-                    fg_color="#F1F5F9",
-                    text_color="#0F172A"
+                    fg_color=hdr_bg,
+                    text_color=hdr_txt
                 )
-                lbl_loc.pack(expand=True, fill="both", padx=6, pady=4)
+                lbl_loc.pack(expand=True, fill="both", padx=6, pady=(2, 4))
                 loc_frame.grid(row=0, column=col_idx, sticky="nsew", padx=3, pady=3)
                 loc_col_map[(loc.id, slot)] = col_idx
                 col_idx += 1
 
-        # Satırlar (Günler - Açık gri-mavi #F1F5F9 zeminli, ~8px yuvarlak köşe)
+        # Satırlar (Günler)
         today_date = datetime.date.today()
         for row_idx, d in enumerate(days, start=1):
             day_dt = cur_dt + datetime.timedelta(days=row_idx - 1)
@@ -1229,17 +1366,17 @@ class ScheduleGrid(ttk.Frame):
             month_name = TURKISH_MONTHS[day_dt.month] if 1 <= day_dt.month <= 12 else ""
 
             if is_today:
-                day_bg = "#ECFDF5"       # Belirgin nane-yeşil zemin
-                day_border = "#059669"   # Canlı zümrüt sınırı
+                day_bg = theme.tok("today_day_bg")
+                day_border = theme.tok("today_day_border")
                 day_bw = max(2, theme.GRID_BORDER_WIDTH)
-                name_color = "#065F46"   # Koyu zümrüt metin
-                date_color = "#047857"
+                name_color = theme.tok("today_day_text")
+                date_color = theme.tok("today_date_text")
             else:
-                day_bg = "#F8FAFC"
-                day_border = theme.GRID_BORDER_COLOR
+                day_bg = theme.tok("surface_subtle")
+                day_border = hdr_border
                 day_bw = theme.GRID_BORDER_WIDTH
-                name_color = "#0F172A"
-                date_color = "#475569"
+                name_color = theme.tok("text_primary")
+                date_color = theme.tok("text_muted")
 
             day_frame = ctk.CTkFrame(
                 self.table_frame,
@@ -1268,16 +1405,16 @@ class ScheduleGrid(ttk.Frame):
             lbl_day_date.pack(side="top", pady=0)
 
             if is_today:
-                badge_today = _FastFrame(day_center, fg_color="#10B981", height=16)
-                badge_today.pack(side="top", pady=(2, 0))
+                badge_today = _FastFrame(day_center, fg_color=theme.tok("success"), height=16)
+                badge_today.pack(side="top", pady=(3, 0))
                 lbl_today = _FastLabel(
                     badge_today,
-                    text="★ BUGÜN",
+                    text="BUGÜN",
                     font=fonts["today_badge"],
-                    fg_color="#10B981",
+                    fg_color=theme.tok("success"),
                     text_color="#FFFFFF"
                 )
-                lbl_today.pack(padx=5, pady=0)
+                lbl_today.pack(padx=7, pady=1)
 
             day_frame.grid(row=row_idx, column=0, sticky="nsew", padx=3, pady=3)
 
@@ -1397,7 +1534,8 @@ class ScheduleGrid(ttk.Frame):
             if self.active_hover_cell and self.active_hover_cell != self.drag_source_cell:
                 orig_bg = self.active_hover_cell._default_bg()
                 orig_border = self.active_hover_cell._default_border()
-                self.active_hover_cell.configure(fg_color=orig_bg, border_color=orig_border, border_width=theme.GRID_BORDER_WIDTH)
+                orig_bw = max(2, theme.GRID_BORDER_WIDTH) if (getattr(self.active_hover_cell, "is_today", False) and not getattr(self.active_hover_cell, "is_closed", False)) else theme.GRID_BORDER_WIDTH
+                self.active_hover_cell.configure(fg_color=orig_bg, border_color=orig_border, border_width=orig_bw)
 
             self.active_hover_cell = target_cell
             if target_cell and target_cell != self.drag_source_cell:
@@ -1429,7 +1567,8 @@ class ScheduleGrid(ttk.Frame):
         if self.active_hover_cell:
             orig_bg = self.active_hover_cell._default_bg()
             orig_border = self.active_hover_cell._default_border()
-            self.active_hover_cell.configure(fg_color=orig_bg, border_color=orig_border, border_width=theme.GRID_BORDER_WIDTH)
+            orig_bw = max(2, theme.GRID_BORDER_WIDTH) if (getattr(self.active_hover_cell, "is_today", False) and not getattr(self.active_hover_cell, "is_closed", False)) else theme.GRID_BORDER_WIDTH
+            self.active_hover_cell.configure(fg_color=orig_bg, border_color=orig_border, border_width=orig_bw)
             self.active_hover_cell = None
 
         source = self.drag_source_cell
@@ -1570,7 +1709,11 @@ class ScheduleGrid(ttk.Frame):
                 f"'{cell.day.name} - {cell.location.name}' alanında şu anda {cell.teacher.name} görevlidir.\n\n"
                 "Bu slot kalıcı olarak kapatılırsa mevcut haftadaki atama temizlenecek ve sonraki haftalarda/otomatik dağıtımda buraya nöbetçi atanmayacaktır.\n\n"
                 "Devam etmek istiyor musunuz?",
-                parent=self
+                parent=self,
+                yes_text="Slotu Kapat",
+                no_text="Vazgeç",
+                danger=True,
+                icon="alert_triangle",
             ):
                 return
         self.duty_service.set_slot_closed(
@@ -1598,7 +1741,7 @@ class ScheduleGrid(ttk.Frame):
 
     def open_teacher_picker(self, cell: CellWidget):
         if getattr(cell, "is_closed", False):
-            messagebox.showinfo("Kapalı Alan", "Bu gün ve nöbet yeri kapalıdır. Önce sağ tıklayıp açınız.", parent=self)
+            messagebox.showinfo("Kapalı Alan", "Bu gün ve nöbet yeri kapalıdır. Önce sağ tıklayıp açınız.", parent=self, toast=True, toast_type="info")
             return
         if cell.assignment.fixed:
             messagebox.showwarning("Sabit Nöbet", "Sabit nöbet değiştirilemez. Önce kilidi kaldırınız.")

@@ -4,7 +4,7 @@ Sisteme yetkisiz müdahaleleri önlemek için kritik işlem ve ayar ekranları �
 """
 import customtkinter as ctk
 import tkinter as tk
-from tkinter import messagebox
+from ui import dialogs as messagebox
 from typing import Callable, Optional
 
 from ui.theme import (

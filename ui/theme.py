@@ -8,6 +8,399 @@ Yüksek kontrastlı, net ve modern arayüz standartları:
 """
 import tkinter as tk
 from tkinter import ttk
+from typing import Dict, Optional
+
+
+def to_title_case(text: str) -> str:
+    """Türkçe karakterleri gözeterek metni Başlık Düzeni (Title Case) formatına dönüştürür."""
+    if not text:
+        return ""
+    words = text.strip().split()
+    result = []
+    for w in words:
+        if not w:
+            continue
+        first = w[0].replace("i", "İ").replace("ı", "I").upper()
+        rest = w[1:].replace("I", "ı").replace("İ", "i").lower()
+        result.append(first + rest)
+    return " ".join(result)
+
+
+THEMES: Dict[str, Dict[str, str]] = {
+    "light": {
+        "canvas_bg": "#F1F5F9",
+        "surface": "#FFFFFF",
+        "surface_subtle": "#F8FAFC",
+        "surface_hover": "#F1F5F9",
+        "border": "#CBD5E1",
+        "border_subtle": "#E2E8F0",
+        "border_strong": "#94A3B8",
+        "text_primary": "#0F172A",
+        "text_secondary": "#334155",
+        "text_muted": "#64748B",
+        "accent": "#2563EB",
+        "accent_hover": "#1D4ED8",
+        "accent_soft": "#EFF6FF",
+        "accent_soft_hover": "#DBEAFE",
+        "accent_soft_border": "#BFDBFE",
+        "accent_soft_text": "#1D4ED8",
+        "success": "#059669",
+        "success_hover": "#047857",
+        "success_soft": "#ECFDF5",
+        "success_soft_border": "#34D399",
+        "success_text": "#047857",
+        "success_pill_bg": "#D1FAE5",
+        "success_pill_hover": "#A7F3D0",
+        "success_pill_text": "#047857",
+        "warning": "#D97706",
+        "warning_soft": "#FEF3C7",
+        "warning_soft_hover": "#FDE68A",
+        "warning_border": "#D97706",
+        "warning_text": "#B45309",
+        "danger": "#DC2626",
+        "danger_soft": "#FEE2E2",
+        "danger_soft_hover": "#FCA5A5",
+        "danger_border": "#EF4444",
+        "danger_text": "#DC2626",
+        "fixed_bg": "#FEF3C7",
+        "fixed_border": "#D97706",
+        "fixed_badge_bg": "#FFF8ED",
+        "fixed_badge_border": "#F59E0B",
+        "fixed_badge_text": "#B45309",
+        "today_bg": "#F0FDF4",
+        "today_hover_bg": "#E6FAF0",
+        "today_border": "#34D399",
+        "today_day_bg": "#ECFDF5",
+        "today_day_border": "#059669",
+        "today_day_text": "#065F46",
+        "today_date_text": "#047857",
+        "closed_bg": "#E2E8F0",
+        "closed_inner_bg": "#E2E8F0",
+        "closed_border": "#94A3B8",
+        "closed_inner_border": "#CBD5E1",
+        "closed_text": "#475569",
+        "badge_free_bg": "#F1F5F9",
+        "badge_free_text": "#1E293B",
+        "cell_empty_bg": "#F8FAFC",
+        "cell_empty_border": "#CBD5E1",
+        "cell_empty_text": "#2563EB",
+        "cell_selected_bg": "#EFF6FF",
+        "cell_selected_border": "#2563EB",
+        "header_bg": "#FFFFFF",
+        "header_text": "#0F172A",
+        "sidebar_bg": "#FFFFFF",
+        "sidebar_border": "#E2E8F0",
+        "sidebar_text": "#0F172A",
+        "sidebar_muted": "#64748B",
+        "sidebar_hover": "#F1F5F9",
+        "sidebar_div": "#E2E8F0",
+        "sidebar_year_bg": "#F1F5F9",
+        "table_header_bg": "#1E293B",
+        "table_header_text": "#FFFFFF",
+        "pill_neutral_bg": "#F1F5F9",
+        "pill_neutral_hover": "#E2E8F0",
+        "pill_neutral_text": "#0F172A",
+        "loc_floor_accent": "#3B82F6",
+        "loc_yard_accent": "#10B981",
+        "loc_special_accent": "#8B5CF6",
+    },
+    "dark": {
+        "canvas_bg": "#0F172A",
+        "surface": "#1E293B",
+        "surface_subtle": "#172033",
+        "surface_hover": "#273549",
+        "border": "#334155",
+        "border_subtle": "#273549",
+        "border_strong": "#475569",
+        "text_primary": "#F1F5F9",
+        "text_secondary": "#CBD5E1",
+        "text_muted": "#94A3B8",
+        "accent": "#3B82F6",
+        "accent_hover": "#2563EB",
+        "accent_soft": "#172554",
+        "accent_soft_hover": "#1E3A8A",
+        "accent_soft_border": "#1D4ED8",
+        "accent_soft_text": "#93C5FD",
+        "success": "#10B981",
+        "success_hover": "#059669",
+        "success_soft": "#0D2E25",
+        "success_soft_border": "#10B981",
+        "success_text": "#6EE7B7",
+        "success_pill_bg": "#064E3B",
+        "success_pill_hover": "#065F46",
+        "success_pill_text": "#6EE7B7",
+        "warning": "#F59E0B",
+        "warning_soft": "#451A03",
+        "warning_soft_hover": "#78350F",
+        "warning_border": "#F59E0B",
+        "warning_text": "#FCD34D",
+        "danger": "#EF4444",
+        "danger_soft": "#450A0A",
+        "danger_soft_hover": "#7F1D1D",
+        "danger_border": "#EF4444",
+        "danger_text": "#FCA5A5",
+        "fixed_bg": "#3B2A0C",
+        "fixed_border": "#F59E0B",
+        "fixed_badge_bg": "#451A03",
+        "fixed_badge_border": "#F59E0B",
+        "fixed_badge_text": "#FCD34D",
+        "today_bg": "#0D2E25",
+        "today_hover_bg": "#113B2F",
+        "today_border": "#10B981",
+        "today_day_bg": "#0D2E25",
+        "today_day_border": "#10B981",
+        "today_day_text": "#6EE7B7",
+        "today_date_text": "#34D399",
+        "closed_bg": "#111827",
+        "closed_inner_bg": "#1E293B",
+        "closed_border": "#334155",
+        "closed_inner_border": "#334155",
+        "closed_text": "#94A3B8",
+        "badge_free_bg": "#273549",
+        "badge_free_text": "#CBD5E1",
+        "cell_empty_bg": "#172033",
+        "cell_empty_border": "#334155",
+        "cell_empty_text": "#60A5FA",
+        "cell_selected_bg": "#172554",
+        "cell_selected_border": "#3B82F6",
+        "header_bg": "#1E293B",
+        "header_text": "#F1F5F9",
+        "sidebar_bg": "#18181B",
+        "sidebar_border": "#27272A",
+        "sidebar_text": "#F4F4F5",
+        "sidebar_muted": "#A1A1AA",
+        "sidebar_hover": "#27272A",
+        "sidebar_div": "#27272A",
+        "sidebar_year_bg": "#27272A",
+        "table_header_bg": "#0F172A",
+        "table_header_text": "#F1F5F9",
+        "pill_neutral_bg": "#273549",
+        "pill_neutral_hover": "#334155",
+        "pill_neutral_text": "#E2E8F0",
+        "loc_floor_accent": "#60A5FA",
+        "loc_yard_accent": "#34D399",
+        "loc_special_accent": "#A78BFA",
+    },
+}
+
+CURRENT_THEME_MODE: str = "light"
+
+
+def get_theme_mode() -> str:
+    return CURRENT_THEME_MODE if CURRENT_THEME_MODE in THEMES else "light"
+
+
+def tok(name: str, mode: Optional[str] = None) -> str:
+    """Aktif temadaki semantik renk tokenını döner."""
+    m = mode if mode in THEMES else get_theme_mode()
+    palette = THEMES.get(m, THEMES["light"])
+    return palette.get(name, THEMES["light"].get(name, "#0F172A"))
+
+
+def set_app_theme(mode: str, root=None, db=None) -> str:
+    """Uygulama genel Açık/Koyu temasını değiştirir, CTk ve ttk stillerini günceller."""
+    global CURRENT_THEME_MODE
+    if db is not None:
+        load_theme_settings(db)
+    normalized = "dark" if str(mode).strip().lower() == "dark" else "light"
+    CURRENT_THEME_MODE = normalized
+    try:
+        import customtkinter as ctk
+        ctk.set_appearance_mode(normalized)
+    except Exception:
+        pass
+    if root is not None:
+        setup_styles(root, db=None)
+    return normalized
+
+
+_LIGHT_TO_DARK_BG: Dict[str, str] = {
+    "#F1F5F9": "#0F172A",
+    "#FFFFFF": "#1E293B",
+    "#FFF": "#1E293B",
+    "#F8FAFC": "#172033",
+    "#F5F5F7": "#172033",
+    "#FAFAFA": "#172033",
+    "#E2E8F0": "#273549",
+    "#E5E5EA": "#273549",
+    "#CBD5E1": "#334155",
+    "#EFF6FF": "#172554",
+    "#EBF5FF": "#172554",
+    "#DBEAFE": "#1E3A8A",
+    "#ECFDF5": "#0D2E25",
+    "#F0FDF4": "#0D2E25",
+    "#D1FAE5": "#064E3B",
+    "#FEF3C7": "#451A03",
+    "#FFFBEB": "#451A03",
+    "#FFF8ED": "#451A03",
+    "#FEE2E2": "#450A0A",
+    "#FEF2F2": "#450A0A",
+}
+
+_LIGHT_TO_DARK_BORDER: Dict[str, str] = {
+    "#CBD5E1": "#334155",
+    "#E2E8F0": "#273549",
+    "#E5E5EA": "#334155",
+    "#94A3B8": "#475569",
+    "#BFDBFE": "#1D4ED8",
+    "#BAE6FD": "#1D4ED8",
+    "#BBF7D0": "#059669",
+    "#A7F3D0": "#059669",
+    "#FCD34D": "#D97706",
+    "#FDE68A": "#D97706",
+    "#FCA5A5": "#DC2626",
+}
+
+_LIGHT_TO_DARK_TEXT: Dict[str, str] = {
+    "#0F172A": "#F1F5F9",
+    "#1E293B": "#F1F5F9",
+    "#1D1D1F": "#F1F5F9",
+    "#334155": "#CBD5E1",
+    "#475569": "#CBD5E1",
+    "#64748B": "#94A3B8",
+    "#86868B": "#94A3B8",
+    "#1D4ED8": "#93C5FD",
+    "#1E40AF": "#93C5FD",
+    "#0369A1": "#7DD3FC",
+    "#047857": "#6EE7B7",
+    "#065F46": "#6EE7B7",
+    "#166534": "#6EE7B7",
+    "#15803D": "#6EE7B7",
+    "#B45309": "#FCD34D",
+    "#92400E": "#FCD34D",
+    "#DC2626": "#FCA5A5",
+}
+
+
+def _norm_hex(val) -> str:
+    if isinstance(val, (tuple, list)) and val:
+        val = val[0]
+    if not isinstance(val, str):
+        return ""
+    s = val.strip().upper()
+    return s if s.startswith("#") else ""
+
+
+def _apply_theme_to_single_widget(widget, mode: str) -> None:
+    if mode == "light":
+        orig = getattr(widget, "_orig_light_theme", None)
+        if orig:
+            try:
+                widget.configure(**orig)
+            except Exception:
+                for k, v in orig.items():
+                    try:
+                        widget.configure(**{k: v})
+                    except Exception:
+                        pass
+            try:
+                delattr(widget, "_orig_light_theme")
+            except Exception:
+                widget._orig_light_theme = None
+        return
+
+    # Dark mode
+    if not isinstance(widget, tk.Misc):
+        return
+    try:
+        is_ctk = any(getattr(cls, "__module__", "").startswith("customtkinter") for cls in widget.__class__.__mro__)
+    except Exception:
+        is_ctk = False
+
+    updates = {}
+    saved_orig = getattr(widget, "_orig_light_theme", None)
+    if saved_orig is None:
+        saved_orig = {}
+
+    if is_ctk:
+        attr_maps = (
+            ("fg_color", _LIGHT_TO_DARK_BG),
+            ("bg_color", _LIGHT_TO_DARK_BG),
+            ("hover_color", _LIGHT_TO_DARK_BG),
+            ("border_color", _LIGHT_TO_DARK_BORDER),
+            ("text_color", _LIGHT_TO_DARK_TEXT),
+            ("button_color", _LIGHT_TO_DARK_BORDER),
+            ("button_hover_color", _LIGHT_TO_DARK_BORDER),
+        )
+        for attr, cmap in attr_maps:
+            try:
+                cur = widget.cget(attr)
+            except Exception:
+                continue
+            hx = _norm_hex(cur)
+            if hx and hx in cmap:
+                if attr not in saved_orig:
+                    saved_orig[attr] = cur
+                updates[attr] = cmap[hx]
+    else:
+        # Klasik Tk widget'lar (ttk haric — ttk SetupStyles üzerinden temalanır)
+        if not isinstance(widget, ttk.Widget):
+            for attr, cmap in (
+                ("bg", _LIGHT_TO_DARK_BG),
+                ("highlightbackground", _LIGHT_TO_DARK_BORDER),
+                ("fg", _LIGHT_TO_DARK_TEXT),
+            ):
+                try:
+                    cur = widget.cget(attr)
+                except Exception:
+                    continue
+                hx = _norm_hex(cur)
+                if hx and hx in cmap:
+                    if attr not in saved_orig:
+                        saved_orig[attr] = cur
+                    updates[attr] = cmap[hx]
+
+    if updates:
+        widget._orig_light_theme = saved_orig
+        try:
+            widget.configure(**updates)
+        except Exception:
+            for k, v in updates.items():
+                try:
+                    widget.configure(**{k: v})
+                except Exception:
+                    pass
+
+
+def apply_theme_to_widget_tree(root_widget, mode: Optional[str] = None) -> None:
+    """
+    Özel `apply_theme()` metodu olmayan alt sayfalar ve modallar için tüm widget ağacını
+    kayıpsız biçimde Açık/Koyu temaya geçirir.
+    """
+    if root_widget is None:
+        return
+    m = "dark" if (mode or get_theme_mode()) == "dark" else "light"
+
+    if hasattr(root_widget, "apply_theme") and callable(root_widget.apply_theme):
+        try:
+            root_widget.apply_theme()
+            return
+        except Exception:
+            pass
+
+    stack = [root_widget]
+    visited = set()
+    while stack:
+        w = stack.pop()
+        wid = id(w)
+        if wid in visited:
+            continue
+        visited.add(wid)
+
+        if w is not root_widget and hasattr(w, "apply_theme") and callable(w.apply_theme):
+            try:
+                w.apply_theme()
+            except Exception:
+                pass
+            continue
+
+        _apply_theme_to_single_widget(w, m)
+        try:
+            children = w.winfo_children()
+        except Exception:
+            children = []
+        for child in children:
+            stack.append(child)
 
 # --- APPLE macOS RENK PALETİ (APPLE HUMAN INTERFACE GUIDELINES) ---
 COLOR_BG = "#F1F5F9"             # Modern Slate-100 Canvas (Beyaz kartlarla yüksek kontrast)
@@ -206,8 +599,11 @@ def load_theme_settings(db=None):
     global FONT_SIZE_HEADER, FONT_SIZE_PAGE_TITLE, FONT_SIZE_SECTION_TITLE, FONT_SIZE_BODY
     global FONT_SIZE_SMALL, FONT_SIZE_KPI_VALUE, FONT_WEIGHT_TEACHER, FONT_SCALE_PRESET
     global GRID_BORDER_COLOR, GRID_BORDER_WIDTH, GRID_RELIEF, GRID_CELL_RADIUS, COLOR_CELL_EMPTY_BORDER
+    global CURRENT_THEME_MODE
     if db:
         try:
+            saved_theme = db.get_setting("app_theme", "light")
+            CURRENT_THEME_MODE = "dark" if str(saved_theme).strip().lower() == "dark" else "light"
             fam = db.get_setting("font_family", "Segoe UI")
             if fam:
                 FONT_FAMILY = fam
@@ -282,23 +678,43 @@ def setup_customtkinter():
     """CustomTkinter genel tema ve görünüm ayarlarını yapılandırır."""
     try:
         import customtkinter as ctk
-        ctk.set_appearance_mode("light")
+        ctk.set_appearance_mode(get_theme_mode())
         ctk.set_default_color_theme("blue")
-    except Exception as e:
+    except Exception:
         pass
 
 def setup_styles(root: tk.Tk, db=None):
-    load_theme_settings(db)
+    if db is not None:
+        load_theme_settings(db)
+    mode = get_theme_mode()
+    try:
+        import customtkinter as ctk
+        ctk.set_appearance_mode(mode)
+    except Exception:
+        pass
+
     style = ttk.Style(root)
     if "clam" in style.theme_names():
         style.theme_use("clam")
 
+    c_bg = tok("canvas_bg", mode)
+    c_card = tok("surface", mode)
+    c_subtle = tok("surface_subtle", mode)
+    c_hover = tok("surface_hover", mode)
+    c_border = tok("border", mode)
+    c_border_subtle = tok("border_subtle", mode)
+    c_text = tok("text_primary", mode)
+    c_muted = tok("text_muted", mode)
+    c_accent = tok("accent", mode)
+    c_hdr_bg = tok("header_bg", mode)
+    c_hdr_txt = tok("header_text", mode)
+
     # Genel Pencere Zemini
     try:
-        root.configure(bg=COLOR_BG)
+        root.configure(bg=c_bg)
     except Exception:
         try:
-            root.configure(fg_color=COLOR_BG)
+            root.configure(fg_color=c_bg)
         except Exception:
             pass
 
@@ -316,10 +732,10 @@ def setup_styles(root: tk.Tk, db=None):
         pass
 
     # Frame Stilleri
-    style.configure("TFrame", background=COLOR_BG)
-    style.configure("Card.TFrame", background=COLOR_CARD, relief="flat")
-    style.configure("Header.TFrame", background=COLOR_HEADER_BG)
-    style.configure("Toolbar.TFrame", background="#FFFFFF", relief="flat")
+    style.configure("TFrame", background=c_bg)
+    style.configure("Card.TFrame", background=c_card, relief="flat")
+    style.configure("Header.TFrame", background=c_hdr_bg)
+    style.configure("Toolbar.TFrame", background=c_card, relief="flat")
 
     f_base = (FONT_FAMILY, tk_pt_ui)
     f_base_bold = (FONT_FAMILY, tk_pt_ui, "bold")
@@ -330,15 +746,15 @@ def setup_styles(root: tk.Tk, db=None):
     f_card_title = (FONT_FAMILY, tk_pt_ui + 1, "bold")
 
     # Label & LabelFrame Stilleri (Modern Flat Card Görünümü)
-    style.configure("TLabel", background=COLOR_BG, foreground=COLOR_TEXT_MAIN, font=f_base)
-    style.configure("Card.TLabel", background=COLOR_CARD, foreground=COLOR_TEXT_MAIN, font=f_base)
-    style.configure("Muted.TLabel", background=COLOR_BG, foreground=COLOR_TEXT_MUTED, font=f_small)
-    style.configure("HeaderTitle.TLabel", background=COLOR_HEADER_BG, foreground=COLOR_HEADER_TEXT, font=f_title)
-    style.configure("HeaderSubtitle.TLabel", background=COLOR_HEADER_BG, foreground="#94A3B8", font=f_small)
-    style.configure("Title.TLabel", background=COLOR_BG, foreground=COLOR_TEXT_MAIN, font=f_title)
-    style.configure("CardTitle.TLabel", background=COLOR_CARD, foreground=COLOR_PRIMARY, font=f_card_title)
-    style.configure("TLabelframe", background=COLOR_CARD, bordercolor="#E2E8F0", relief="solid", borderwidth=1)
-    style.configure("TLabelframe.Label", background=COLOR_CARD, foreground="#0F172A", font=f_base_bold)
+    style.configure("TLabel", background=c_bg, foreground=c_text, font=f_base)
+    style.configure("Card.TLabel", background=c_card, foreground=c_text, font=f_base)
+    style.configure("Muted.TLabel", background=c_bg, foreground=c_muted, font=f_small)
+    style.configure("HeaderTitle.TLabel", background=c_hdr_bg, foreground=c_hdr_txt, font=f_title)
+    style.configure("HeaderSubtitle.TLabel", background=c_hdr_bg, foreground=c_muted, font=f_small)
+    style.configure("Title.TLabel", background=c_bg, foreground=c_text, font=f_title)
+    style.configure("CardTitle.TLabel", background=c_card, foreground=c_accent, font=f_card_title)
+    style.configure("TLabelframe", background=c_card, bordercolor=c_border_subtle, relief="solid", borderwidth=1)
+    style.configure("TLabelframe.Label", background=c_card, foreground=c_text, font=f_base_bold)
 
     # Buton Stilleri (Düğme Tasarım Sistemi Standartları: Solid & Outline)
     style.configure(
@@ -459,41 +875,41 @@ def setup_styles(root: tk.Tk, db=None):
     # Treeview Stilleri (Modern Clean Table View)
     style.configure(
         "Treeview",
-        background="#FFFFFF",
-        foreground=COLOR_TEXT_MAIN,
-        fieldbackground="#FFFFFF",
+        background=c_card,
+        foreground=c_text,
+        fieldbackground=c_card,
         rowheight=30,
         font=(FONT_FAMILY, tk_pt_ui),
         borderwidth=0
     )
     style.configure(
         "Treeview.Heading",
-        background="#F1F5F9",
-        foreground="#0F172A",
+        background=c_subtle,
+        foreground=c_text,
         font=(FONT_FAMILY, tk_pt_ui, "bold"),
         relief="flat",
         padding=(6, 6)
     )
     style.map(
         "Treeview",
-        background=[("selected", COLOR_PRIMARY)],
+        background=[("selected", c_accent)],
         foreground=[("selected", "#FFFFFF")]
     )
 
     # Notebook Stilleri (Modern Segments)
-    style.configure("TNotebook", background=COLOR_BG, borderwidth=0, tabmargins=(0, 0, 0, 0))
+    style.configure("TNotebook", background=c_bg, borderwidth=0, tabmargins=(0, 0, 0, 0))
     style.configure(
         "TNotebook.Tab",
-        background="#E2E8F0",
-        foreground="#334155",
+        background=c_border_subtle,
+        foreground=c_muted,
         font=(FONT_FAMILY, tk_pt_ui, "bold"),
         padding=(14, 7),
         borderwidth=0
     )
     style.map(
         "TNotebook.Tab",
-        background=[("selected", "#FFFFFF"), ("active", "#CBD5E1")],
-        foreground=[("selected", COLOR_PRIMARY)]
+        background=[("selected", c_card), ("active", c_hover)],
+        foreground=[("selected", c_accent)]
     )
 
     # Form Elemanları (Modern Flat Görünüm - Win95 Gri Gölgesi Yok)
@@ -501,35 +917,35 @@ def setup_styles(root: tk.Tk, db=None):
         "TCombobox",
         padding=5,
         font=(FONT_FAMILY, tk_pt_ui),
-        fieldbackground="#FFFFFF",
-        background="#F8FAFC",
-        foreground="#0F172A",
-        bordercolor="#CBD5E1",
-        lightcolor="#FFFFFF",
-        darkcolor="#FFFFFF",
-        arrowcolor="#334155",
+        fieldbackground=c_card,
+        background=c_subtle,
+        foreground=c_text,
+        bordercolor=c_border,
+        lightcolor=c_card,
+        darkcolor=c_card,
+        arrowcolor=c_muted,
         relief="flat"
     )
     style.map(
         "TCombobox",
-        fieldbackground=[("readonly", "#FFFFFF"), ("disabled", "#F1F5F9")],
-        selectbackground=[("readonly", "#FFFFFF")],
-        selectforeground=[("readonly", "#0F172A")],
-        background=[("active", "#E2E8F0"), ("readonly", "#F8FAFC")]
+        fieldbackground=[("readonly", c_card), ("disabled", c_subtle)],
+        selectbackground=[("readonly", c_card)],
+        selectforeground=[("readonly", c_text)],
+        background=[("active", c_hover), ("readonly", c_subtle)]
     )
     style.configure(
         "TEntry",
         padding=5,
         font=(FONT_FAMILY, tk_pt_ui),
-        fieldbackground="#FFFFFF",
-        foreground="#0F172A",
-        bordercolor="#CBD5E1",
-        lightcolor="#FFFFFF",
-        darkcolor="#FFFFFF",
+        fieldbackground=c_card,
+        foreground=c_text,
+        bordercolor=c_border,
+        lightcolor=c_card,
+        darkcolor=c_card,
         relief="flat"
     )
-    style.configure("TCheckbutton", background=COLOR_CARD, foreground="#0F172A", font=(FONT_FAMILY, tk_pt_ui))
-    style.configure("TRadiobutton", background=COLOR_CARD, foreground="#0F172A", font=(FONT_FAMILY, tk_pt_ui))
+    style.configure("TCheckbutton", background=c_card, foreground=c_text, font=(FONT_FAMILY, tk_pt_ui))
+    style.configure("TRadiobutton", background=c_card, foreground=c_text, font=(FONT_FAMILY, tk_pt_ui))
 
 
 def create_modern_button(

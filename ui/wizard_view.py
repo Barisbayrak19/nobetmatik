@@ -4,7 +4,8 @@ Her okulun ve kullanıcının kendi kurumuna göre sıfırdan temiz kurulum yapm
 İsteğe bağlı olarak sistemi hemen incelemek isteyenler için demo verisi yükleme seçeneği sunar.
 """
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
+from ui import dialogs as messagebox
 from typing import Callable, Dict, Any, List
 from core.models import SchoolInfo, Day, Location, Teacher, Assignment
 from core.database import Database

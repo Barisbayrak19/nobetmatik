@@ -12,7 +12,8 @@ import csv
 import json
 import datetime
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog
+from ui import dialogs as messagebox
 from pathlib import Path
 from typing import Callable, Optional, List, Dict, Tuple, Any
 
@@ -21,7 +22,7 @@ import openpyxl
 from core.models import Teacher, Location, Day, Assignment, TeacherLesson
 from core.database import Database
 from logic.matching_service import MatchingService
-from logic.substitution_service import SubstitutionService
+from logic.substitution_service import SubstitutionService, turkish_upper
 from logic.duty_service import DutyService
 from logic.asc_service import AscBilsaService
 from core.logger import logger
@@ -333,7 +334,7 @@ class ImportView(ttk.Frame):
             title="Öğretmen Listesi veya e-Okul PDF Seç",
             filetypes=[
                 ("Desteklenen Belgeler (*.xlsx, *.csv, *.pdf)", "*.xlsx;*.csv;*.pdf"),
-                ("e-Okul PDF Belgesi (*.pdf)", "*.pdf"),
+                ("e-Okul PDF Ders Programı (Öğretmen / Sınıf) (*.pdf)", "*.pdf"),
                 ("Excel Dosyaları (*.xlsx)", "*.xlsx"),
                 ("CSV Dosyaları (*.csv)", "*.csv")
             ],
@@ -487,7 +488,7 @@ class ImportView(ttk.Frame):
             raw_name = item["name"]
             branch = item["branch"] if import_branch else ""
 
-            exact_match = next((t for t in existing_teachers if t.name.lower() == raw_name.lower()), None)
+            exact_match = next((t for t in existing_teachers if turkish_upper(t.name) == turkish_upper(raw_name)), None)
             if exact_match:
                 if skip_existing:
                     skipped_count += 1
@@ -548,6 +549,8 @@ class ImportView(ttk.Frame):
         self.parsed_lessons: List[TeacherLesson] = []
         self.parsed_tt_teachers: List[Dict[str, Any]] = []
         self.tt_teacher_map_by_iid: Dict[str, Dict[str, Any]] = {}
+        self.parsed_period_times: Dict[int, str] = {}
+        self.parsed_max_period: int = 7
         self.tt_teacher_filter_var = tk.StringVar()
         self.tt_teacher_filter_var.trace_add("write", lambda *_: self._refresh_tt_teachers_tree())
 
@@ -566,6 +569,7 @@ class ImportView(ttk.Frame):
         self.clear_timetables_var = tk.BooleanVar(value=False)
         self.tt_opt_include_classes = tk.BooleanVar(value=True)
         self.tt_opt_include_subjects = tk.BooleanVar(value=True)
+        self.tt_opt_update_period_times = tk.BooleanVar(value=False)
 
         row1 = ttk.Frame(f_opts)
         row1.pack(fill="x", pady=(0, 4))
@@ -588,7 +592,15 @@ class ImportView(ttk.Frame):
             row1,
             text="👤 Programdaki Yeni Öğretmenleri Otomatik Tanımla",
             variable=self.auto_create_teachers_var
-        ).grid(row=1, column=0, columnspan=2, sticky="w", pady=2)
+        ).grid(row=1, column=0, sticky="w", padx=(0, 12), pady=2)
+
+        self.chk_update_period_times = ttk.Checkbutton(
+            row1,
+            text="⏰ PDF Zil Saatlerini Güncelle",
+            variable=self.tt_opt_update_period_times,
+            state="disabled"
+        )
+        self.chk_update_period_times.grid(row=1, column=1, sticky="w", pady=2)
 
         row2 = ttk.Frame(f_opts)
         row2.pack(fill="x")
@@ -723,9 +735,16 @@ class ImportView(ttk.Frame):
         TimetableExportDialog(self, self.db)
 
     def _quick_reset_timetables(self):
-        if messagebox.askyesno("Onay", "Veritabanındaki tüm haftalık ders programı kayıtları silinecektir.\nDevam etmek istiyor musunuz?", parent=self):
+        if messagebox.askyesno(
+            "Onay",
+            "Veritabanındaki tüm haftalık ders programı kayıtları silinecektir.\nDevam etmek istiyor musunuz?",
+            parent=self,
+            yes_text="Tümünü Sil",
+            no_text="Vazgeç",
+            danger=True,
+        ):
             self.db.clear_teacher_lessons()
-            messagebox.showinfo("Başarılı", "Mevcut ders programı kayıtları temizlendi.", parent=self)
+            messagebox.showinfo("Başarılı", "Mevcut ders programı kayıtları temizlendi.", parent=self, toast=True)
             if self.on_imported:
                 self.on_imported()
 
@@ -735,7 +754,7 @@ class ImportView(ttk.Frame):
             filetypes=[
                 ("Tüm Desteklenen Formatlar (*.xml, *.pdf, *.xlsx, *.csv, *.json)", "*.xml;*.pdf;*.xlsx;*.csv;*.json"),
                 ("aSc Timetables XML (*.xml)", "*.xml"),
-                ("e-Okul PDF Ders Programı (*.pdf)", "*.pdf"),
+                ("e-Okul PDF Ders Programı (Öğretmen / Sınıf) (*.pdf)", "*.pdf"),
                 ("aSc / Bilsa / Excel (*.xlsx)", "*.xlsx"),
                 ("JSON Dosyası (*.json)", "*.json"),
                 ("CSV Dosyaları (*.csv)", "*.csv")
@@ -751,28 +770,34 @@ class ImportView(ttk.Frame):
         self.parsed_lessons.clear()
         self.parsed_tt_teachers.clear()
         self.tt_teacher_map_by_iid.clear()
+        self.parsed_period_times = {}
+        self.parsed_max_period = 7
+        self.tt_opt_update_period_times.set(False)
+        self.chk_update_period_times.configure(state="disabled", text="⏰ PDF Zil Saatlerini Güncelle")
 
         teachers = self.db.get_teachers()
-        teacher_map = {t.name.upper(): t for t in teachers}
+        teacher_map = {turkish_upper(t.name): t for t in teachers}
 
         try:
             if file_path.suffix.lower() == ".xml":
                 parsed = self.asc_service.parse_asc_xml(str(file_path))
                 asc_lessons = parsed.get("lessons", [])
-                teachers_dict = {t["name"].upper(): t for t in parsed.get("teachers", [])}
+                teachers_dict = {turkish_upper(t["name"]): t for t in parsed.get("teachers", [])}
 
                 for l in asc_lessons:
                     raw_name = getattr(l, "temp_teacher_name", "")
-                    matched_t = teacher_map.get(raw_name.upper())
+                    raw_key = turkish_upper(raw_name)
+                    matched_t = teacher_map.get(raw_key)
                     if not matched_t:
                         for ex_t in teachers:
-                            if ex_t.name.upper() in raw_name.upper() or raw_name.upper() in ex_t.name.upper():
+                            ex_key = turkish_upper(ex_t.name)
+                            if ex_key in raw_key or raw_key in ex_key:
                                 matched_t = ex_t
                                 break
 
                     t_id = matched_t.id if matched_t else ""
                     l.teacher_id = t_id
-                    branch = teachers_dict.get(raw_name.upper(), {}).get("branch", "Genel")
+                    branch = teachers_dict.get(raw_key, {}).get("branch", "Genel")
                     l.temp_branch = branch
                     self.parsed_lessons.append(l)
 
@@ -780,12 +805,27 @@ class ImportView(ttk.Frame):
                 parsed = self.sub_service.parse_eokul_timetable_pdf(str(file_path))
                 teachers_data = parsed["teachers"]
                 days = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma"]
+                max_p = int(parsed.get("max_period", 7) or 7)
+                self.parsed_max_period = max_p
+                self.parsed_period_times = parsed.get("period_times", {}) or {}
+
+                if self.parsed_period_times:
+                    ordered_times = sorted(self.parsed_period_times.items())
+                    first_t = ordered_times[0][1].split("-")[0].strip()
+                    last_t = ordered_times[-1][1].split("-")[-1].strip()
+                    self.tt_opt_update_period_times.set(True)
+                    self.chk_update_period_times.configure(
+                        state="normal",
+                        text=f"⏰ PDF Zil Saatlerini Güncelle ({first_t} - {last_t}, {max_p} ders)"
+                    )
 
                 for t_name, t_info in sorted(teachers_data.items()):
-                    matched_t = teacher_map.get(t_name)
+                    t_key = turkish_upper(t_name)
+                    matched_t = teacher_map.get(t_key)
                     if not matched_t:
                         for ex_t in teachers:
-                            if ex_t.name.upper() in t_name or t_name in ex_t.name.upper():
+                            ex_key = turkish_upper(ex_t.name)
+                            if ex_key in t_key or t_key in ex_key:
                                 matched_t = ex_t
                                 break
 
@@ -795,7 +835,7 @@ class ImportView(ttk.Frame):
 
                     for day_name in days:
                         day_lessons = sched.get(day_name, {})
-                        for p_num in range(1, 8):
+                        for p_num in range(1, max_p + 1):
                             if p_num in day_lessons:
                                 c_name, s_name = day_lessons[p_num]
                                 is_free = False
@@ -818,20 +858,22 @@ class ImportView(ttk.Frame):
             elif file_path.suffix.lower() == ".xlsx":
                 parsed = self.asc_service.parse_asc_bilsa_excel(str(file_path))
                 excel_lessons = parsed.get("lessons", [])
-                teachers_dict = {t["name"].upper(): t for t in parsed.get("teachers", [])}
+                teachers_dict = {turkish_upper(t["name"]): t for t in parsed.get("teachers", [])}
 
                 for l in excel_lessons:
                     raw_name = getattr(l, "temp_teacher_name", "")
-                    matched_t = teacher_map.get(raw_name.upper())
+                    raw_key = turkish_upper(raw_name)
+                    matched_t = teacher_map.get(raw_key)
                     if not matched_t:
                         for ex_t in teachers:
-                            if ex_t.name.upper() in raw_name.upper() or raw_name.upper() in ex_t.name.upper():
+                            ex_key = turkish_upper(ex_t.name)
+                            if ex_key in raw_key or raw_key in ex_key:
                                 matched_t = ex_t
                                 break
 
                     t_id = matched_t.id if matched_t else ""
                     l.teacher_id = t_id
-                    branch = teachers_dict.get(raw_name.upper(), {}).get("branch", "Genel")
+                    branch = teachers_dict.get(raw_key, {}).get("branch", "Genel")
                     l.temp_branch = branch
                     self.parsed_lessons.append(l)
 
@@ -982,17 +1024,18 @@ class ImportView(ttk.Frame):
         clear_all = self.clear_timetables_var.get()
 
         existing_teachers = self.db.get_teachers()
-        existing_map = {t.name.upper(): t for t in existing_teachers}
+        existing_map = {turkish_upper(t.name): t for t in existing_teachers}
         new_created_count = 0
 
         # Yeni öğretmen oluşturma kontrolü
         for t_info in selected_teacher_infos:
             t_name = t_info["name"]
-            name_key = t_name.strip().upper()
+            name_key = turkish_upper(t_name)
             matched_t = existing_map.get(name_key)
             if not matched_t:
                 for ex_t in existing_teachers:
-                    if ex_t.name.upper() in name_key or name_key in ex_t.name.upper():
+                    ex_key = turkish_upper(ex_t.name)
+                    if ex_key in name_key or name_key in ex_key:
                         matched_t = ex_t
                         break
             if not matched_t and auto_create:
@@ -1010,7 +1053,7 @@ class ImportView(ttk.Frame):
         for l in self.parsed_lessons:
             raw_name = getattr(l, "temp_teacher_name", "")
             if raw_name in selected_names:
-                name_key = raw_name.strip().upper()
+                name_key = turkish_upper(raw_name)
                 matched_t = existing_map.get(name_key)
                 if not matched_t:
                     for k, v in existing_map.items():
@@ -1045,6 +1088,12 @@ class ImportView(ttk.Frame):
 
         self.db.save_teacher_lessons_batch(lessons_to_save)
 
+        updated_times = False
+        if self.tt_opt_update_period_times.get() and self.parsed_period_times:
+            self.db.set_period_times(self.parsed_period_times)
+            self.db.set_setting("daily_lesson_count", str(self.parsed_max_period))
+            updated_times = True
+
         ask_export = messagebox.askyesno(
             "Başarılı",
             f"Seçili Ders Programı Başarıyla Aktarıldı!\n\n"
@@ -1052,7 +1101,8 @@ class ImportView(ttk.Frame):
             f"• Toplam Ders Saati: {len(lessons_to_save)}\n"
             f"• Yeni Oluşturulan Öğretmen: {new_created_count}\n"
             f"• Sınıf Bilgisi: {'Eklendi' if inc_classes else 'Atlandı'}\n"
-            f"• Ders Kodu Bilgisi: {'Eklendi' if inc_subjects else 'Atlandı'}\n\n"
+            f"• Ders Kodu Bilgisi: {'Eklendi' if inc_subjects else 'Atlandı'}\n"
+            f"• Zil Saatleri: {'PDF\'den güncellendi' if updated_times else 'Mevcut korundu'}\n\n"
             f"Şimdi ders programı çıktılarını (Öğretmen El Programı, Sınıf Programları, Çarşaf Tablo) almak veya incelemek ister misiniz?",
             parent=self
         )

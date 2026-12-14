@@ -3,6 +3,7 @@ SQLite Veritabanı Yöneticisi ve Repository Katmanı
 """
 import sqlite3
 import json
+import uuid
 from pathlib import Path
 from contextlib import contextmanager
 from typing import List, Optional, Dict, Any, Set, Tuple
@@ -12,6 +13,55 @@ from core.models import (
     TeacherLesson, SubstitutionAssignment, AttendanceRecord
 )
 from core.logger import logger
+
+SYNCED_TABLES: Dict[str, List[str]] = {
+    "school_info": ["id"],
+    "days": ["id"],
+    "locations": ["id"],
+    "teachers": ["id"],
+    "closed_slots": ["day_id", "location_id", "slot_index"],
+    "assignments": ["id"],
+    "teacher_timetables": ["id"],
+    "substitution_assignments": ["id"],
+    "attendance_records": ["id"],
+    "app_settings": ["key"],
+}
+
+LOCAL_ONLY_SETTINGS: Tuple[str, ...] = (
+    "lan_role",
+    "lan_auto_host",
+    "lan_auto_sync",
+    "lan_last_host_ip",
+    "lan_last_host_name",
+    "lan_last_sync_time",
+    "lan_last_synced_mtime",
+    "lan_last_synced_size",
+    "lan_device_id",
+    "lan_db_epoch",
+    "lan_last_server_seq",
+    "lan_last_host_epoch",
+    "lan_min_journal_seq",
+    "custom_db_path",
+    "sidebar_theme",
+    "window_geometry",
+    "font_scaling",
+    "font_size_custom",
+    "font_family",
+    "font_size",
+    "ui_font_size",
+    "font_scale_preset",
+    "font_size_teacher",
+    "font_size_secondary",
+    "font_size_header",
+    "font_size_page_title",
+    "font_size_kpi_value",
+    "font_weight_teacher",
+    "grid_border_width",
+    "grid_border_color",
+    "grid_cell_radius",
+    "active_vice_principal",
+    "auto_check_updates",
+)
 
 class Database:
     def __init__(self, db_path: Optional[Path] = None):
@@ -256,7 +306,149 @@ class Database:
             );
             """)
 
+            self._init_sync_infrastructure(conn)
             conn.commit()
+
+    def _init_sync_infrastructure(self, conn: sqlite3.Connection):
+        """Çift yönlü LAN senkronizasyonu için sync_control, sync_journal ve trigger altyapısını kurar."""
+        cursor = conn.cursor()
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS sync_control (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            suppress INTEGER NOT NULL DEFAULT 0
+        );
+        """)
+        cursor.execute("INSERT OR IGNORE INTO sync_control (id, suppress) VALUES (1, 0);")
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS sync_journal (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            op_id TEXT UNIQUE NOT NULL,
+            table_name TEXT NOT NULL,
+            op_type TEXT NOT NULL,
+            pk_json TEXT NOT NULL,
+            row_json TEXT,
+            origin_device TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            synced INTEGER NOT NULL DEFAULT 0
+        );
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_sync_journal_table_pk ON sync_journal(table_name, pk_json);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_sync_journal_synced ON sync_journal(synced, origin_device);")
+
+        # Cihaz kimliği ve veritabanı epoch değerlerini sessizce oluştur
+        cursor.execute("UPDATE sync_control SET suppress = 1 WHERE id = 1;")
+        try:
+            cursor.execute(
+                "INSERT OR IGNORE INTO app_settings (key, value) VALUES ('lan_device_id', ?);",
+                (str(uuid.uuid4()),)
+            )
+            cursor.execute(
+                "INSERT OR IGNORE INTO app_settings (key, value) VALUES ('lan_db_epoch', ?);",
+                (str(uuid.uuid4()),)
+            )
+        finally:
+            cursor.execute("UPDATE sync_control SET suppress = 0 WHERE id = 1;")
+
+        quoted_local = ", ".join(f"'{k}'" for k in LOCAL_ONLY_SETTINGS)
+
+        for table_name, pk_cols in SYNCED_TABLES.items():
+            cols_info = cursor.execute(f"PRAGMA table_info({table_name});").fetchall()
+            col_names = [r["name"] if isinstance(r, sqlite3.Row) else r[1] for r in cols_info]
+            if not col_names:
+                continue
+
+            new_row_args = ", ".join(f"'{c}', NEW.{c}" for c in col_names)
+            new_pk_args = ", ".join(f"'{c}', NEW.{c}" for c in pk_cols)
+            old_pk_args = ", ".join(f"'{c}', OLD.{c}" for c in pk_cols)
+
+            extra_new_filter = ""
+            extra_old_filter = ""
+            if table_name == "app_settings":
+                extra_new_filter = f" AND NEW.key NOT IN ({quoted_local}) AND NEW.key NOT LIKE 'last_report_%'"
+                extra_old_filter = f" AND OLD.key NOT IN ({quoted_local}) AND OLD.key NOT LIKE 'last_report_%'"
+
+            for suffix in ("ai", "au", "ad"):
+                cursor.execute(f"DROP TRIGGER IF EXISTS trg_sync_{table_name}_{suffix};")
+
+            cursor.execute(f"""
+            CREATE TRIGGER trg_sync_{table_name}_ai AFTER INSERT ON {table_name}
+            WHEN (SELECT suppress FROM sync_control WHERE id = 1) = 0{extra_new_filter}
+            BEGIN
+                INSERT INTO sync_journal (op_id, table_name, op_type, pk_json, row_json, origin_device, created_at, synced)
+                VALUES (
+                    lower(hex(randomblob(16))),
+                    '{table_name}',
+                    'UPSERT',
+                    json_object({new_pk_args}),
+                    json_object({new_row_args}),
+                    COALESCE((SELECT value FROM app_settings WHERE key = 'lan_device_id'), 'local'),
+                    strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                    0
+                );
+            END;
+            """)
+
+            cursor.execute(f"""
+            CREATE TRIGGER trg_sync_{table_name}_au AFTER UPDATE ON {table_name}
+            WHEN (SELECT suppress FROM sync_control WHERE id = 1) = 0{extra_new_filter}
+            BEGIN
+                INSERT INTO sync_journal (op_id, table_name, op_type, pk_json, row_json, origin_device, created_at, synced)
+                VALUES (
+                    lower(hex(randomblob(16))),
+                    '{table_name}',
+                    'UPSERT',
+                    json_object({new_pk_args}),
+                    json_object({new_row_args}),
+                    COALESCE((SELECT value FROM app_settings WHERE key = 'lan_device_id'), 'local'),
+                    strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                    0
+                );
+            END;
+            """)
+
+            cursor.execute(f"""
+            CREATE TRIGGER trg_sync_{table_name}_ad AFTER DELETE ON {table_name}
+            WHEN (SELECT suppress FROM sync_control WHERE id = 1) = 0{extra_old_filter}
+            BEGIN
+                INSERT INTO sync_journal (op_id, table_name, op_type, pk_json, row_json, origin_device, created_at, synced)
+                VALUES (
+                    lower(hex(randomblob(16))),
+                    '{table_name}',
+                    'DELETE',
+                    json_object({old_pk_args}),
+                    NULL,
+                    COALESCE((SELECT value FROM app_settings WHERE key = 'lan_device_id'), 'local'),
+                    strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                    0
+                );
+            END;
+            """)
+
+    def get_device_id(self) -> str:
+        """Bu kurulum için kalıcı cihaz kimliğini döndürür."""
+        with self.connection() as conn:
+            row = conn.execute("SELECT value FROM app_settings WHERE key = 'lan_device_id'").fetchone()
+            if row and row["value"]:
+                return row["value"]
+            dev_id = str(uuid.uuid4())
+            conn.execute("UPDATE sync_control SET suppress = 1 WHERE id = 1;")
+            try:
+                conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('lan_device_id', ?);", (dev_id,))
+            finally:
+                conn.execute("UPDATE sync_control SET suppress = 0 WHERE id = 1;")
+            conn.commit()
+            return dev_id
+
+    def get_pending_sync_count(self) -> int:
+        """Henüz ana sunucuya gönderilmemiş yerel değişiklik sayısını döndürür."""
+        dev_id = self.get_device_id()
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM sync_journal WHERE synced = 0 AND origin_device = ?",
+                (dev_id,)
+            ).fetchone()
+            return int(row["cnt"]) if row else 0
 
     # --- School Info ---
     def get_school_info(self) -> SchoolInfo:
@@ -1015,16 +1207,25 @@ class Database:
         Sistemi sıfırlar (temiz başlangıç). İsteğe bağlı olarak okul künyesini ve nöbet yerlerini korur.
         """
         with self.connection() as conn:
-            conn.execute("DELETE FROM teacher_timetables")
-            conn.execute("DELETE FROM substitution_assignments")
-            conn.execute("DELETE FROM attendance_records")
-            conn.execute("DELETE FROM assignments")
-            conn.execute("DELETE FROM teachers")
-            if not keep_locations:
-                conn.execute("DELETE FROM locations")
-            if not keep_school_info:
-                conn.execute("DELETE FROM school_info")
-                conn.execute("DELETE FROM app_settings")
+            dev_row = conn.execute("SELECT value FROM app_settings WHERE key = 'lan_device_id'").fetchone()
+            dev_id = dev_row["value"] if dev_row and dev_row["value"] else str(uuid.uuid4())
+            conn.execute("UPDATE sync_control SET suppress = 1 WHERE id = 1;")
+            try:
+                conn.execute("DELETE FROM teacher_timetables")
+                conn.execute("DELETE FROM substitution_assignments")
+                conn.execute("DELETE FROM attendance_records")
+                conn.execute("DELETE FROM assignments")
+                conn.execute("DELETE FROM teachers")
+                if not keep_locations:
+                    conn.execute("DELETE FROM locations")
+                if not keep_school_info:
+                    conn.execute("DELETE FROM school_info")
+                    conn.execute("DELETE FROM app_settings")
+                conn.execute("DELETE FROM sync_journal")
+                conn.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('lan_device_id', ?)", (dev_id,))
+                conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('lan_db_epoch', ?)", (str(uuid.uuid4()),))
+            finally:
+                conn.execute("UPDATE sync_control SET suppress = 0 WHERE id = 1;")
             conn.commit()
 
     # --- Güvenlik, Şifre ve Ağ Yönetimi ---

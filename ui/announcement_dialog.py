@@ -3,7 +3,8 @@ Geliştirici Mesajları ve Duyurular Diyaloğu
 Kullanıcılara yeni sürüm notlarını, pratik ipuçlarını ve MEB yönetmelik duyurularını sunar.
 """
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
+from ui import dialogs as messagebox
 import webbrowser
 from typing import Optional, List
 
@@ -247,7 +248,7 @@ class AnnouncementDialog(tk.Toplevel):
                 vals = list(self.tree.item(self.selected_announcement.id, "values"))
                 vals[0] = "⚪ Okundu"
                 self.tree.item(self.selected_announcement.id, values=vals)
-            messagebox.showinfo("Başarılı", "Duyuru okundu olarak işaretlendi.", parent=self)
+            messagebox.showinfo("Başarılı", "Duyuru okundu olarak işaretlendi.", parent=self, toast=True)
 
     def _on_dont_show_toggle(self):
         if self.dont_show_again_var.get() and self.selected_announcement:

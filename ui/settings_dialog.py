@@ -12,7 +12,8 @@ Kapsamlı Sistem, Okul ve Yönetim Ayarları Ekranı (Modern CustomTkinter Desig
 import os
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
+from ui import dialogs as messagebox
 from pathlib import Path
 from typing import Callable, Optional, Dict
 import customtkinter as ctk
@@ -1414,7 +1415,7 @@ class SettingsView(ctk.CTkFrame):
 
         self.chk_auto_sync = ctk.CTkCheckBox(
             f_client_opts,
-            text="🔄 Offline-First: Program açılışında ana sunucuya bağlanıp güncellensin (Ana makine kapalıysa yerel veriyle açılsın)",
+            text="🔄 Çift Yönlü Otomatik Eşitleme (Offline-First): Değişiklikler iki bilgisayar arasında otomatik birleştirilir",
             variable=self.auto_sync_var,
             font=ctk.CTkFont(family=FONT_FAMILY, size=12),
             text_color="#1E293B",
@@ -1649,12 +1650,19 @@ class SettingsView(ctk.CTkFrame):
             )
 
     def _reset_timetables(self):
-        if messagebox.askyesno("Onay", "Tüm öğretmen ders programı kayıtları silinecektir.\nİşleme başlamadan önce otomatik yedek alınacaktır.\nDevam etmek istiyor musunuz?", parent=self):
+        if messagebox.askyesno(
+            "Onay",
+            "Tüm öğretmen ders programı kayıtları silinecektir.\nİşleme başlamadan önce otomatik yedek alınacaktır.\nDevam etmek istiyor musunuz?",
+            parent=self,
+            yes_text="Sıfırla",
+            no_text="Vazgeç",
+            danger=True,
+        ):
             try:
                 from logic.backup_service import BackupService
                 BackupService(self.db.db_path).create_backup()
                 self.db.reset_timetables()
-                messagebox.showinfo("Başarılı", "Ders programı sıfırlandı. Otomatik yedek alındı.", parent=self)
+                messagebox.showinfo("Başarılı", "Ders programı sıfırlandı. Otomatik yedek alındı.", parent=self, toast=True)
                 if self.on_saved:
                     self.on_saved()
             except Exception as e:
@@ -1666,7 +1674,10 @@ class SettingsView(ctk.CTkFrame):
             "Bu işlem tüm öğretmenleri, haftalık ders programlarını ve nöbet atamalarını tamamen silecektir!\n\n"
             "İşlem öncesinde güvenlik amacıyla otomatik bir veritabanı yedeği alınacaktır.\n\n"
             "Sıfırlama işlemini onaylıyor musunuz?",
-            parent=self
+            parent=self,
+            yes_text="Sistemi Sıfırla",
+            no_text="Vazgeç",
+            danger=True,
         )
         if confirm:
             try:
@@ -1690,7 +1701,7 @@ class SettingsView(ctk.CTkFrame):
         try:
             with self.db.connection() as conn:
                 conn.execute("VACUUM;")
-            messagebox.showinfo("Başarılı", "Veritabanı indeksleri optimize edildi ve disk alanı temizlendi.", parent=self)
+            messagebox.showinfo("Başarılı", "Veritabanı indeksleri optimize edildi ve disk alanı temizlendi.", parent=self, toast=True)
         except Exception as e:
             messagebox.showerror("Hata", f"Optimize işlemi sırasında hata: {e}", parent=self)
 
@@ -1735,17 +1746,18 @@ class SettingsView(ctk.CTkFrame):
             self.db.set_setting("lan_role", "none")
 
     def _manual_sync_now(self):
-        self.lbl_scan_status.configure(text="⏳ Ana sunucu ile senkronize ediliyor...")
+        self.lbl_scan_status.configure(text="⏳ Ana sunucu ile çift yönlü senkronize ediliyor...")
         self.btn_sync_now.configure(state="disabled")
 
         def worker():
-            ok, msg, updated = NetworkSyncManager.sync_from_host(self.db, force=True)
+            ok, msg, updated, pushed, pulled = NetworkSyncManager.sync_bidirectional(self.db, force=True)
+
             def done():
                 self.btn_sync_now.configure(state="normal")
                 self.lbl_scan_status.configure(text="")
                 if ok:
-                    messagebox.showinfo("Eşitleme Başarılı", f"✅ {msg}", parent=self)
-                    if updated and self.on_saved:
+                    messagebox.showinfo("Çift Yönlü Eşitleme Başarılı", f"✅ {msg}", parent=self)
+                    if (updated or pushed > 0) and self.on_saved:
                         self.on_saved()
                 else:
                     messagebox.showwarning("Eşitleme Uyarısı", f"⚠️ {msg}", parent=self)
@@ -1755,7 +1767,8 @@ class SettingsView(ctk.CTkFrame):
 
     def _start_host(self):
         school_name = self.school_name_var.get().strip() or "Okul"
-        srv = get_global_host_service(self.db.db_path, school_name)
+        remote_cb = getattr(self.parent, "_on_host_received_remote_sync", None)
+        srv = get_global_host_service(self.db.db_path, school_name, on_remote_update=remote_cb)
         ok, msg = srv.start()
         self._update_host_ui()
         if ok:
@@ -1777,7 +1790,15 @@ class SettingsView(ctk.CTkFrame):
             )
 
     def _stop_host(self):
-        if messagebox.askyesno("Onay", "Ağ paylaşımı durdurulacaktır. Diğer bilgisayarlar bu sunucuya erişemeyecektir.\nOnaylıyor musunuz?", parent=self):
+        if messagebox.askyesno(
+            "Onay",
+            "Ağ paylaşımı durdurulacaktır. Diğer bilgisayarlar bu sunucuya erişemeyecektir.\nOnaylıyor musunuz?",
+            parent=self,
+            yes_text="Durdur",
+            no_text="Vazgeç",
+            danger=True,
+            icon="alert_triangle",
+        ):
             stop_global_host_service()
             NetworkSyncManager.set_lan_config(
                 self.db,
@@ -1786,7 +1807,7 @@ class SettingsView(ctk.CTkFrame):
             )
             self.auto_host_var.set(False)
             self._update_host_ui()
-            messagebox.showinfo("Bilgi", "Ağ paylaşımı durduruldu.", parent=self)
+            messagebox.showinfo("Bilgi", "Ağ paylaşımı durduruldu.", parent=self, toast=True, toast_type="info")
 
     def _scan_network_hosts(self):
         self.lbl_scan_status.configure(text="⏳ Yerel ağ taranıyor, lütfen bekleyiniz...")
@@ -1831,7 +1852,7 @@ class SettingsView(ctk.CTkFrame):
             create_modern_button(card_h, text="⚡ Tek Tıkla Bağlan", command=lambda host=h: self._connect_to_host(host), variant="primary", height=32).pack(side="right", padx=12, pady=8)
 
     def _connect_to_host(self, host_info: dict):
-        self.lbl_scan_status.configure(text="⏳ Ana sunucuya bağlanılıyor ve veriler eşitleniyor...")
+        self.lbl_scan_status.configure(text="⏳ Ana sunucuya bağlanılıyor ve veriler çift yönlü eşitleniyor...")
         self.btn_scan_hosts.configure(state="disabled")
 
         def worker():
@@ -1842,7 +1863,7 @@ class SettingsView(ctk.CTkFrame):
                 last_host_ip=host_info.get("ip", ""),
                 last_host_name=host_info.get("hostname", "")
             )
-            ok, msg, updated = NetworkSyncManager.sync_from_host(self.db, host_info=host_info, force=True)
+            ok, msg, updated, pushed, pulled = NetworkSyncManager.sync_bidirectional(self.db, host_info=host_info, force=True)
 
             def done():
                 self.btn_scan_hosts.configure(state="normal")
@@ -1852,9 +1873,10 @@ class SettingsView(ctk.CTkFrame):
                     self.lbl_cur_db.configure(text=str(self.db.db_path))
                     school = host_info.get("school_name", host_info.get("hostname", "Ana Bilgisayar"))
                     messagebox.showinfo(
-                        "Ağ Bağlantısı ve Eşitleme Başarılı",
-                        f"✅ '{school}' Ana Sunucusuna başarıyla bağlanıldı ve veriler eşitlendi!\n\n"
-                        f"• Offline-First Modu: Program her açıldığında ana sunucu açıksa veriler otomatik güncellenir; ana sunucu kapalı olduğunda ise yerel verilerinizle kesintisiz açılır.\n"
+                        "Ağ Bağlantısı ve Çift Yönlü Eşitleme Başarılı",
+                        f"✅ '{school}' Ana Sunucusuna başarıyla bağlanıldı!\n\n"
+                        f"• Çift Yönlü Senkronizasyon: Her iki bilgisayarda yapılan değişiklikler (ikame, devam, nöbet, öğretmen) otomatik olarak birleştirilir.\n"
+                        f"• Offline-First Modu: Ana makine kapalıyken yaptığınız işlemler bekletilir ve sunucu açıldığında otomatik gönderilir.\n"
                         f"• Artık her seferinde ağ bağlantısını yeniden kurmanıza gerek yoktur.",
                         parent=self
                     )
@@ -1876,15 +1898,23 @@ class SettingsView(ctk.CTkFrame):
             messagebox.showerror("Hata", "Girdiğiniz şifreler birbiriyle eşleşmiyor!", parent=self)
             return
         self.db.set_admin_password(p1)
-        messagebox.showinfo("Başarılı", "Yönetici giriş şifresi başarıyla ayarlandı!", parent=self)
+        messagebox.showinfo("Başarılı", "Yönetici giriş şifresi başarıyla ayarlandı!", parent=self, toast=True)
         self.lbl_pwd_status.configure(text="🟢 Şifre Koruması AKTİF (Kritik ekranlar şifreyle açılır)", text_color="#059669")
         self.ent_new_pwd.delete(0, tk.END)
         self.ent_new_pwd_rep.delete(0, tk.END)
 
     def _remove_password(self):
-        if messagebox.askyesno("Onay", "Yönetici şifresi kaldırılacak ve koruma devre dışı bırakılacaktır.\nOnaylıyor musunuz?", parent=self):
+        if messagebox.askyesno(
+            "Onay",
+            "Yönetici şifresi kaldırılacak ve koruma devre dışı bırakılacaktır.\nOnaylıyor musunuz?",
+            parent=self,
+            yes_text="Şifreyi Kaldır",
+            no_text="Vazgeç",
+            danger=True,
+            icon="alert_triangle",
+        ):
             self.db.set_admin_password("")
-            messagebox.showinfo("Başarılı", "Yönetici şifresi kaldırıldı.", parent=self)
+            messagebox.showinfo("Başarılı", "Yönetici şifresi kaldırıldı.", parent=self, toast=True)
             self.lbl_pwd_status.configure(text="⚪ Şifre Koruması DEVRE DIŞI (Korumasız mod)", text_color="#475569")
 
     def _browse_lan_db(self):
@@ -1904,11 +1934,17 @@ class SettingsView(ctk.CTkFrame):
             self.lbl_cur_db.configure(text=path)
 
     def _reset_to_default_db(self):
-        if messagebox.askyesno("Onay", "Veritabanı konumu yerel varsayılan 'data/nobet.db' konumuna döndürülecektir.\nOnaylıyor musunuz?", parent=self):
+        if messagebox.askyesno(
+            "Onay",
+            "Veritabanı konumu yerel varsayılan 'data/nobet.db' konumuna döndürülecektir.\nOnaylıyor musunuz?",
+            parent=self,
+            yes_text="Varsayılana Dön",
+            no_text="Vazgeç",
+        ):
             self.db.set_setting("custom_db_path", "")
             from core.config import DB_PATH
             self.lbl_cur_db.configure(text=str(DB_PATH))
-            messagebox.showinfo("Başarılı", "Yerel varsayılan veritabanı aktif edildi.", parent=self)
+            messagebox.showinfo("Başarılı", "Yerel varsayılan veritabanı aktif edildi.", parent=self, toast=True)
 
     def _save_all(self):
         try:
@@ -1995,7 +2031,7 @@ class SettingsView(ctk.CTkFrame):
             except Exception as e_style:
                 logger.warning(f"Tema yenilenirken uyarı: {e_style}")
 
-            messagebox.showinfo("Başarılı", "Tüm sistem, görünüm ve yönetim ayarları kaydedildi!", parent=self)
+            messagebox.showinfo("Başarılı", "Tüm sistem, görünüm ve yönetim ayarları kaydedildi!", parent=self, toast=True)
             if self.on_saved:
                 self.on_saved()
             self.close_view()

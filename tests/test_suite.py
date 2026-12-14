@@ -969,6 +969,126 @@ class TestNobetSystem(unittest.TestCase):
         adnan_lessons = self.db.get_teacher_lessons(t_adnan.id)
         self.assertEqual(len(adnan_lessons), 35)
 
+    # 37b. test_eokul_teacher_pdf_parsing_and_import
+    def test_eokul_teacher_pdf_parsing_and_import(self):
+        from reportlab.lib.pagesizes import A4, landscape
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib import colors
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+
+        self.export_dir.mkdir(parents=True, exist_ok=True)
+        pdf_path = self.export_dir / "eokul_teacher_sample.pdf"
+        font_name = "Helvetica"
+        arial_path = Path("C:/Windows/Fonts/arial.ttf")
+        if arial_path.exists():
+            try:
+                pdfmetrics.registerFont(TTFont("TestArial", str(arial_path)))
+                font_name = "TestArial"
+            except Exception:
+                pass
+
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle("EOkulTitle", parent=styles["Normal"], fontName=font_name, fontSize=10)
+        cell_style = ParagraphStyle("EOkulCell", parent=styles["Normal"], fontName=font_name, fontSize=7, leading=9)
+
+        def build_page(teacher_name, branch_name, rows_data):
+            elems = [
+                Paragraph("T.C. İZMİR VALİLİĞİ", title_style),
+                Paragraph("Torbalı / Şehit Kadir Altuntaş Cumhuriyet Ortaokulu Müdürlüğü", title_style),
+                Paragraph("ÖĞRETMEN HAFTALIK DERS PROGRAMI ÇİZGELGESİ", title_style),
+                Paragraph(
+                    f"2026-2027 I. Dönem &nbsp;&nbsp; Öğretmen Adı Soyadı: {teacher_name} &nbsp;&nbsp; Branşı: {branch_name}",
+                    title_style
+                ),
+                Spacer(1, 6),
+            ]
+            tbl_rows = [["", "PAZARTESİ", "SALI", "ÇARSAMBA", "PERŞEMBE", "CUMA"]]
+            for p_label, day_cells in rows_data:
+                tbl_rows.append([Paragraph(p_label, cell_style)] + [Paragraph(c, cell_style) for c in day_cells])
+            t = Table(tbl_rows, colWidths=[75, 130, 130, 130, 130, 130])
+            t.setStyle(TableStyle([
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
+                ("FONTNAME", (0, 0), (-1, 0), font_name),
+                ("FONTSIZE", (0, 0), (-1, 0), 8),
+            ]))
+            elems.append(t)
+            return elems
+
+        story = []
+        story.extend(build_page(
+            "ANIL ÇATAK",
+            "Fen Bilimleri",
+            [
+                ("09:10-09:50<br/>3. DERS", ["FEN BİLİMLERİ <-> 6. Sınıf / D Şubesi", "", "FEN BİLİMLERİ <-> 5. Sınıf / A Şubesi", "", ""]),
+                ("12:30-13:10<br/>7. DERS", ["", "FEN BİLİMLERİ <-> 7. Sınıf / B Şubesi", "", "", "FEN BİLİMLERİ <-> 5. Sınıf / A Şubesi"]),
+            ]
+        ))
+        story.append(PageBreak())
+        story.extend(build_page(
+            "FATMA EMOL DAGALAN",
+            "Özel Eğitim",
+            [
+                ("07:30-08:10<br/>1. DERS", ["BEDEN EĞİTİMİ, OYUN VE SPOR <-> 7. Sınıf-Orta-Ağır Otistik / A Şubesi", "", "", "", ""]),
+            ]
+        ))
+        story.append(PageBreak())
+        story.extend(build_page(
+            "ALİ EMRE KARAGÖZ",
+            "Özel Eğitim",
+            [
+                ("07:30-08:10<br/>1. DERS", [
+                    "TÜRKÇE <-> 5. Sınıf-Otistik Hafif / A Şubesi, TÜRKÇE <-> 6. Sınıf-Otistik Hafif / A Şubesi",
+                    "DİN KÜLTÜRÜ VE AHLAK BİLGİSİ <-> 6. Sınıf-Otistik Hafif / A Şubesi, MÜZİK <-> 5. Sınıf-Otistik Hafif / A Şubesi",
+                    "", "", ""
+                ]),
+            ]
+        ))
+
+        doc = SimpleDocTemplate(str(pdf_path), pagesize=landscape(A4))
+        doc.build(story)
+
+        parsed = self.sub_service.parse_eokul_timetable_pdf(str(pdf_path))
+        self.assertEqual(parsed["format"], "eokul_teacher_pdf")
+        self.assertEqual(len(parsed["teachers"]), 3)
+        self.assertEqual(parsed["total_lessons"], 7)
+        self.assertEqual(parsed["period_times"][1], "07:30 - 08:10")
+        self.assertEqual(parsed["period_times"][3], "09:10 - 09:50")
+        self.assertEqual(parsed["period_times"][7], "12:30 - 13:10")
+
+        anil = parsed["teachers"]["ANIL ÇATAK"]
+        self.assertEqual(anil["branch"], "Fen Bilimleri")
+        self.assertNotIn(1, anil["schedule"]["Pazartesi"])
+        self.assertEqual(anil["schedule"]["Çarşamba"][3], ("5-A", "FEN BİLİMLERİ"))
+
+        fatma = parsed["teachers"]["FATMA EMOL DAGALAN"]
+        self.assertEqual(fatma["branch"], "Özel Eğitim")
+        self.assertEqual(fatma["schedule"]["Pazartesi"][1], ("7-A (Orta-Ağır Otistik)", "BEDEN EĞİTİMİ, OYUN VE SPOR"))
+
+        ali = parsed["teachers"]["ALİ EMRE KARAGÖZ"]
+        self.assertEqual(ali["schedule"]["Pazartesi"][1], ("5-A (Otistik Hafif), 6-A (Otistik Hafif)", "TÜRKÇE"))
+        self.assertEqual(ali["schedule"]["Salı"][1], ("6-A (Otistik Hafif), 5-A (Otistik Hafif)", "DİN KÜLTÜRÜ VE AHLAK BİLGİSİ / MÜZİK"))
+
+        res = self.sub_service.import_timetables_from_pdf(
+            str(pdf_path),
+            auto_create_missing_teachers=True,
+            clear_existing=True,
+            update_period_times=True,
+        )
+        self.assertEqual(res["teachers_count"], 3)
+        self.assertEqual(res["lessons_count"], 105)
+        self.assertEqual(self.db.get_period_times()[1], "07:30 - 08:10")
+        t_ali = next((t for t in self.db.get_teachers() if "ALİ EMRE" in t.name), None)
+        self.assertIsNotNone(t_ali)
+        ali_lessons = self.db.get_teacher_lessons(t_ali.id)
+        self.assertEqual(len(ali_lessons), 35)
+        mon_p1 = next(l for l in ali_lessons if l.day_name == "Pazartesi" and l.period == 1)
+        self.assertFalse(mon_p1.is_free)
+        self.assertEqual(mon_p1.class_name, "5-A (Otistik Hafif), 6-A (Otistik Hafif)")
+        mon_p2 = next(l for l in ali_lessons if l.day_name == "Pazartesi" and l.period == 2)
+        self.assertTrue(mon_p2.is_free)
+
     # 38. test_reset_timetables_and_all_data
     def test_reset_timetables_and_all_data(self):
         # 1. Ders programını sıfırla

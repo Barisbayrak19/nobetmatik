@@ -10,7 +10,8 @@ import webbrowser
 from pathlib import Path
 from typing import Dict, Any, Optional
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
+from ui import dialogs as messagebox
 import customtkinter as ctk
 
 from core.config import APP_NAME, APP_VERSION

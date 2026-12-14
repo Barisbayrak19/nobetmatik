@@ -768,8 +768,11 @@ class DutyService:
 
         populated_count = 0
 
-        # Her haftayı baz haftaya göre doğrudan rotasyonla oluştur
+        # Baz alınan haftadan itibaren sonraki haftaları doğrudan rotasyonla oluştur (önceki haftalara dokunma)
         for i, w in enumerate(weeks):
+            if i < base_idx:
+                continue
+
             tgt_week_str = w.isoformat()
             step = i - base_idx
 
@@ -833,6 +836,9 @@ class DutyService:
                     self.db.save_assignment(new_a)
 
             populated_count += 1
+
+        if populated_count == 0:
+            return True, 0, f"Baz alınan {base_idx + 1}. haftadan sonra rotasyon uygulanacak hafta bulunamadı."
 
         return True, populated_count, f"{month_name} {year} ayındaki {populated_count} hafta rotasyonlu olarak başarıyla oluşturuldu."
 

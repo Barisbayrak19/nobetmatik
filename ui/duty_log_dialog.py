@@ -9,7 +9,8 @@ import datetime
 from pathlib import Path
 from typing import Optional, List, Dict
 import tkinter as tk
-from tkinter import filedialog, messagebox
+from tkinter import filedialog
+from ui import dialogs as messagebox
 import customtkinter as ctk
 
 from core.database import Database
@@ -420,7 +421,14 @@ class DutyLogDialog(ctk.CTkToplevel):
     def _notify_success(self, file_path: str):
         p = Path(file_path)
         msg = f"Resmi Nöbet Defteri belgesi başarıyla oluşturuldu:\n\n📁 {p.name}\n\nBelgeyi şimdi açmak ister misiniz?"
-        if messagebox.askyesno("Başarılı", msg, parent=self):
+        if messagebox.askyesno(
+            "Başarılı",
+            msg,
+            parent=self,
+            yes_text="Dosyayı Aç",
+            no_text="Kapat",
+            icon="check_circle",
+        ):
             try:
                 if os.name == 'nt':
                     os.startfile(p)

@@ -7,7 +7,7 @@ import urllib.parse
 import webbrowser
 import customtkinter as ctk
 import tkinter as tk
-from tkinter import messagebox
+from ui import dialogs as messagebox
 from typing import List, Dict, Any, Optional
 
 from core.database import Database
@@ -275,7 +275,7 @@ class WhatsAppNotifyDialog(ctk.CTkToplevel):
     def _copy_to_clipboard(self, text: str):
         self.clipboard_clear()
         self.clipboard_append(text)
-        messagebox.showinfo("Kopyalandı", "WhatsApp mesaj metni panoya kopyalandı!\nİstediğiniz sohbet veya gruba yapıştırabilirsiniz (Ctrl+V).", parent=self)
+        messagebox.showinfo("Kopyalandı", "WhatsApp mesaj metni panoya kopyalandı! (Ctrl+V ile yapıştırabilirsiniz)", parent=self, toast=True)
 
 
 class WhatsAppDutyNoticeDialog(ctk.CTkToplevel):
@@ -478,7 +478,7 @@ class WhatsAppDutyNoticeDialog(ctk.CTkToplevel):
         new_phone = self.ent_phone.get().strip()
         t.phone = new_phone
         self.db.save_teacher(t)
-        messagebox.showinfo("Kayıt", f"{t.name} telefon numarası güncellendi.", parent=self)
+        messagebox.showinfo("Kayıt", f"{t.name} telefon numarası güncellendi.", parent=self, toast=True)
 
     def _on_teacher_changed(self, teacher_name: str):
         self.txt_single.delete("1.0", "end")
@@ -579,5 +579,5 @@ class WhatsAppDutyNoticeDialog(ctk.CTkToplevel):
     def _copy_to_clipboard(self, text: str):
         self.clipboard_clear()
         self.clipboard_append(text)
-        messagebox.showinfo("Kopyalandı", "WhatsApp mesaj metni panoya kopyalandı!\nİstediğiniz sohbet veya gruba yapıştırabilirsiniz (Ctrl+V).", parent=self)
+        messagebox.showinfo("Kopyalandı", "WhatsApp mesaj metni panoya kopyalandı! (Ctrl+V ile yapıştırabilirsiniz)", parent=self, toast=True)
 

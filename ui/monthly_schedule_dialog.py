@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Optional, Callable, List, Dict, Any, Tuple
 
 import tkinter as tk
-from tkinter import messagebox, filedialog
+from tkinter import filedialog
+from ui import dialogs as messagebox
 import customtkinter as ctk
 
 from core.database import Database
@@ -256,7 +257,8 @@ class MonthlyScheduleDialog(ctk.CTkToplevel):
             button_color="#93C5FD",
             text_color="#1E40AF",
             dropdown_text_color="#0F172A",
-            font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold")
+            font=ctk.CTkFont(family=FONT_FAMILY, size=12, weight="bold"),
+            command=self._on_base_week_changed
         )
         self.opt_base_week.pack(side="left")
 
@@ -310,7 +312,7 @@ class MonthlyScheduleDialog(ctk.CTkToplevel):
         # Rotasyon Butonu
         self.btn_run_rotation = ctk.CTkButton(
             r_inner,
-            text="⚡ Seçilen Haftayı Baz Alarak Tüm Ayı Rotasyonla Doldur",
+            text="⚡ Seçilen Haftadan İtibaren Sonraki Haftaları Rotasyonla Doldur",
             font=ctk.CTkFont(family=FONT_FAMILY, size=13, weight="bold"),
             fg_color="#1D4ED8",
             hover_color="#1E40AF",
@@ -423,7 +425,22 @@ class MonthlyScheduleDialog(ctk.CTkToplevel):
 
         self._refresh_weeks_list()
 
-    def _refresh_weeks_list(self):
+    def _get_selected_base_week(self) -> Optional[str]:
+        selected_label = self.var_base_week.get()
+        return self.weeks_map.get(selected_label)
+
+    def _on_base_week_changed(self, selected_label: Optional[str] = None):
+        label = selected_label or self.var_base_week.get()
+        w_str = self.weeks_map.get(label)
+        if w_str and hasattr(self, "entry_approval_date"):
+            try:
+                dt = datetime.date.fromisoformat(w_str)
+                self.entry_approval_date.delete(0, "end")
+                self.entry_approval_date.insert(0, dt.strftime("%d.%m.%Y"))
+            except Exception:
+                pass
+
+    def _refresh_weeks_list(self, preserve_base_week: Optional[str] = None, update_approval_date: bool = True):
         for w in self.weeks_container.winfo_children():
             w.destroy()
 
@@ -443,11 +460,6 @@ class MonthlyScheduleDialog(ctk.CTkToplevel):
         self.weeks_map.clear()
         base_options: List[str] = []
         default_base_opt = ""
-
-        if hasattr(self, "entry_approval_date"):
-            first_monday_str = weeks[0].strftime("%d.%m.%Y")
-            self.entry_approval_date.delete(0, "end")
-            self.entry_approval_date.insert(0, first_monday_str)
 
         for idx, w_date in enumerate(weeks, 1):
             w_str = w_date.isoformat()
@@ -500,8 +512,16 @@ class MonthlyScheduleDialog(ctk.CTkToplevel):
         # Baz hafta dropdown güncelle
         if base_options:
             self.opt_base_week.configure(values=base_options)
-            chosen_opt = default_base_opt if default_base_opt else base_options[0]
+            preserved_opt = ""
+            if preserve_base_week:
+                for lbl, iso in self.weeks_map.items():
+                    if iso == preserve_base_week:
+                        preserved_opt = lbl
+                        break
+            chosen_opt = preserved_opt or default_base_opt or base_options[0]
             self.var_base_week.set(chosen_opt)
+            if update_approval_date:
+                self._on_base_week_changed(chosen_opt)
 
         # Sabit nöbetçi kontrolü ve bilgilendirmesi
         fixed_rules = self.duty_service.get_fixed_duty_rules(weeks)
@@ -535,8 +555,10 @@ class MonthlyScheduleDialog(ctk.CTkToplevel):
 
         confirm = messagebox.askyesno(
             "Aylık Rotasyon Onayı",
-            f"{month_name} {self.selected_year} döneminde seçilen '{selected_label}' baz alınarak diğer haftalara yer rotasyonu uygulanacaktır.\n\nSabitlenmiş nöbetçilerin yerleri kesinlikle korunacaktır.\n\nDevam etmek istiyor musunuz?",
-            parent=self
+            f"{month_name} {self.selected_year} döneminde seçilen '{selected_label}' baz alınarak bu haftadan sonraki haftalara yer rotasyonu uygulanacaktır.\n\nÖnceki haftalara dokunulmayacak, sabitlenmiş nöbetçilerin yerleri kesinlikle korunacaktır.\n\nDevam etmek istiyor musunuz?",
+            parent=self,
+            yes_text="Rotasyonu Uygula",
+            no_text="Vazgeç",
         )
         if not confirm:
             return
@@ -552,7 +574,7 @@ class MonthlyScheduleDialog(ctk.CTkToplevel):
 
         if ok:
             messagebox.showinfo("İşlem Başarılı", msg, parent=self)
-            self._refresh_weeks_list()
+            self._refresh_weeks_list(preserve_base_week=base_week_iso, update_approval_date=False)
             if self.on_applied:
                 try:
                     self.on_applied()
@@ -585,7 +607,8 @@ class MonthlyScheduleDialog(ctk.CTkToplevel):
                 year=self.selected_year,
                 month=self.selected_month,
                 output_path=Path(out_path),
-                approval_date=self._get_approval_date()
+                approval_date=self._get_approval_date(),
+                start_week=self._get_selected_base_week()
             )
             self._show_success_and_open(Path(saved_path))
         except Exception as e:
@@ -610,7 +633,8 @@ class MonthlyScheduleDialog(ctk.CTkToplevel):
                 year=self.selected_year,
                 month=self.selected_month,
                 output_path=Path(out_path),
-                approval_date=self._get_approval_date()
+                approval_date=self._get_approval_date(),
+                start_week=self._get_selected_base_week()
             )
             self._show_success_and_open(Path(saved_path))
         except Exception as e:
@@ -635,7 +659,8 @@ class MonthlyScheduleDialog(ctk.CTkToplevel):
                 year=self.selected_year,
                 month=self.selected_month,
                 output_path=Path(out_path),
-                approval_date=self._get_approval_date()
+                approval_date=self._get_approval_date(),
+                start_week=self._get_selected_base_week()
             )
             self._show_success_and_open(Path(saved_path))
         except Exception as e:
@@ -646,7 +671,10 @@ class MonthlyScheduleDialog(ctk.CTkToplevel):
         ans = messagebox.askyesno(
             "Çıktı Hazır",
             f"Belge başarıyla oluşturuldu:\n{file_path.name}\n\nBelgeyi şimdi açmak ister misiniz?",
-            parent=self
+            parent=self,
+            yes_text="Dosyayı Aç",
+            no_text="Kapat",
+            icon="check_circle",
         )
         if ans:
             try:

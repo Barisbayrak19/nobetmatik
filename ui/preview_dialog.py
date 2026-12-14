@@ -8,7 +8,8 @@ import shutil
 import tempfile
 import webbrowser
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, filedialog
+from ui import dialogs as messagebox
 import customtkinter as ctk
 from pathlib import Path
 from typing import Optional, Dict, Any, List
@@ -316,7 +317,7 @@ class PrintPreviewDialog(ctk.CTkToplevel):
         if self.pdf_path and os.path.exists(self.pdf_path) and os.name == "nt":
             try:
                 os.startfile(self.pdf_path, "print")
-                messagebox.showinfo("Yazıcıya Gönderildi", "Belge varsayılan sistem yazıcısına gönderildi.", parent=self)
+                messagebox.showinfo("Yazıcıya Gönderildi", "Belge varsayılan sistem yazıcısına gönderildi.", parent=self, toast=True)
                 return
             except Exception as e:
                 logger.error(f"PDF yazdırma hatası: {e}")
@@ -339,7 +340,7 @@ class PrintPreviewDialog(ctk.CTkToplevel):
 
         if self.pdf_path and os.path.exists(self.pdf_path):
             shutil.copyfile(self.pdf_path, out_path)
-            messagebox.showinfo("Başarılı", f"PDF belgesi kaydedildi:\n{out_path}", parent=self)
+            messagebox.showinfo("Başarılı", f"PDF belgesi kaydedildi: {os.path.basename(out_path)}", parent=self, toast=True)
         elif self.html_path and os.path.exists(self.html_path) and fitz:
             try:
                 doc = fitz.open(self.html_path)
@@ -347,7 +348,7 @@ class PrintPreviewDialog(ctk.CTkToplevel):
                 with open(out_path, "wb") as f:
                     f.write(pdf_bytes)
                 doc.close()
-                messagebox.showinfo("Başarılı", f"PDF belgesi kaydedildi:\n{out_path}", parent=self)
+                messagebox.showinfo("Başarılı", f"PDF belgesi kaydedildi: {os.path.basename(out_path)}", parent=self, toast=True)
             except Exception:
                 messagebox.showinfo("Bilgi", "PDF doğrudan tarayıcı üzerinden 'Yazdır -> PDF Olarak Kaydet' ile de alınabilir.", parent=self)
                 self.print_document()
@@ -367,7 +368,7 @@ class PrintPreviewDialog(ctk.CTkToplevel):
 
         if self.html_path and os.path.exists(self.html_path):
             shutil.copyfile(self.html_path, out_path)
-            messagebox.showinfo("Başarılı", f"HTML sayfası kaydedildi:\n{out_path}", parent=self)
+            messagebox.showinfo("Başarılı", f"HTML sayfası kaydedildi: {os.path.basename(out_path)}", parent=self, toast=True)
 
     def open_in_browser(self):
         """Belgeyi tam ekran web tarayıcısında açar."""

@@ -35,6 +35,7 @@ def _ensure_reportlab():
         Spacer as _Spacer,
         Table as _Table,
         TableStyle as _TableStyle,
+        HRFlowable as _HRFlowable,
     )
     from reportlab.lib.styles import getSampleStyleSheet as _getSampleStyleSheet, ParagraphStyle as _ParagraphStyle
     from reportlab.pdfbase import pdfmetrics as _pdfmetrics
@@ -47,6 +48,7 @@ def _ensure_reportlab():
     g["Spacer"] = _Spacer
     g["Table"] = _Table
     g["TableStyle"] = _TableStyle
+    g["HRFlowable"] = _HRFlowable
     g["getSampleStyleSheet"] = _getSampleStyleSheet
     g["ParagraphStyle"] = _ParagraphStyle
     g["pdfmetrics"] = _pdfmetrics
@@ -104,11 +106,44 @@ def is_same_branch(b1: str, b2: str) -> bool:
         "görsel sanatlar": "resim",
         "müzik": "müzik",
         "teknoloji ve tasarım": "teknoloji tasarım",
-        "bilişim teknolojileri": "bilişim"
+        "bilişim teknolojileri": "bilişim",
+        "bilgisayar ve öğretim teknolojileri": "bilişim",
     }
     b1_mapped = aliases.get(b1_norm, b1_norm)
     b2_mapped = aliases.get(b2_norm, b2_norm)
     return b1_mapped == b2_mapped or b1_mapped in b2_mapped or b2_mapped in b1_mapped
+
+
+def is_official_duty_status(status: Optional[str]) -> bool:
+    """
+    Devamsızlık durumunun 'Görevli' / 'Görevli-İzinli' (MEB Ek Ders Kararı Md. 16)
+    olup olmadığını döndürür.
+    """
+    if not status:
+        return False
+    norm = status.strip().lower()
+    return norm == "görevli" or norm.startswith("görevli")
+
+
+def is_substitution_ek_ders_eligible(
+    sub_is_ek_ders: bool,
+    duty_branch: str,
+    absent_branch: str,
+    absent_status: Optional[str] = None
+) -> Tuple[bool, str]:
+    """
+    Bir ikame görevlendirmesinin ek ders hak edişi olup olmadığını ve gerekçesini döndürür.
+    MEB Ek Ders Kararı Md. 16 gereği: Gelmeyen öğretmen 'Görevli' (görevli-izinli) ise
+    kendi ek dersini almaya devam ettiğinden, yerine giren öğretmen aynı branşta olsa dahi
+    mükerrer ödeme olmaması için ek ders hak etmez.
+    """
+    if is_official_duty_status(absent_status):
+        return False, "Görevli-İzinli Yerine (Md. 16 - Ücretsiz)"
+    is_branch_match = is_same_branch(duty_branch, absent_branch) if (duty_branch and absent_branch) else False
+    if sub_is_ek_ders or is_branch_match:
+        reason = "Branş Uyumu (+1)" if is_branch_match else "İdare Görevlendirmesi (+1)"
+        return True, reason
+    return False, "Nöbet Nezareti (Ücretsiz)"
 
 
 SUBJECT_TO_BRANCH = {
@@ -133,17 +168,33 @@ def clean_unicode_text(s: str) -> str:
     s = unicodedata.normalize("NFC", str(s))
     return " ".join(s.split()).strip()
 
+def turkish_upper(s: str) -> str:
+    """Türkçe karakter kurallarına uygun büyük harf dönüşümü (i -> İ, ı -> I)."""
+    if not s:
+        return ""
+    return clean_unicode_text(s).replace("i", "İ").replace("ı", "I").upper()
+
 def normalize_class_name(raw_class: str) -> str:
     cleaned = clean_unicode_text(raw_class)
-    m = re.search(r'(\d+)\.\s*S[ıi]n[ıi]f\s*\/\s*([A-Za-zÇĞİÖŞÜçğıöşü])', cleaned, re.IGNORECASE)
+    m_spec = re.search(
+        r'(\d+)\.\s*S[ıi]n[ıi]f\s*-\s*([^\/]+?)\s*\/\s*([A-Za-zÇĞİÖŞÜçğıöşü0-9]+)',
+        cleaned,
+        re.IGNORECASE,
+    )
+    if m_spec:
+        grade = m_spec.group(1)
+        spec_tag = clean_unicode_text(m_spec.group(2))
+        branch_code = turkish_upper(m_spec.group(3))
+        return f"{grade}-{branch_code} ({spec_tag})"
+    m = re.search(r'(\d+)\.\s*S[ıi]n[ıi]f\s*\/\s*([A-Za-zÇĞİÖŞÜçğıöşü0-9]+)', cleaned, re.IGNORECASE)
     if m:
-        return f"{m.group(1)}-{clean_unicode_text(m.group(2)).upper()}"
-    m2 = re.search(r'Ana\s*S[ıi]n[ıi]f[ıi]\s*\/\s*([A-Za-zÇĞİÖŞÜçğıöşü])', cleaned, re.IGNORECASE)
+        return f"{m.group(1)}-{turkish_upper(m.group(2))}"
+    m2 = re.search(r'Ana\s*S[ıi]n[ıi]f[ıi]\s*\/\s*([A-Za-zÇĞİÖŞÜçğıöşü0-9]+)', cleaned, re.IGNORECASE)
     if m2:
-        return f"Ana-{clean_unicode_text(m2.group(1)).upper()}"
-    m3 = re.search(r'Özel\s*Eğitim[^\/]*\/\s*([A-Za-zÇĞİÖŞÜçğıöşü])', cleaned, re.IGNORECASE)
+        return f"Ana-{turkish_upper(m2.group(1))}"
+    m3 = re.search(r'Özel\s*Eğitim[^\/]*\/\s*([A-Za-zÇĞİÖŞÜçğıöşü0-9]+)', cleaned, re.IGNORECASE)
     if m3:
-        return f"Özel-{clean_unicode_text(m3.group(1)).upper()}"
+        return f"Özel-{turkish_upper(m3.group(1))}"
     return cleaned
 
 def determine_teacher_branch(subjects_count: Dict[str, int]) -> str:
@@ -176,10 +227,76 @@ class SubstitutionService:
         return PERIOD_TIMES
 
     @staticmethod
+    def _is_eokul_teacher_page(raw_text: str) -> bool:
+        """Sayfanın e-Okul 'Öğretmen Haftalık Ders Programı Çizelgesi' formatında olup olmadığını algılar."""
+        if not raw_text:
+            return False
+        up_text = turkish_upper(raw_text)
+        if "ÖĞRETMEN HAFTALIK DERS PROGRAMI" in up_text:
+            return True
+        return bool(re.search(r"Öğretmen\s+Adı\s+Soyadı\s*:", raw_text, re.IGNORECASE))
+
+    @staticmethod
+    def _map_eokul_day_header(header_text: str) -> Optional[str]:
+        """e-Okul tablo sütun başlığını standart gün adına dönüştürür ('ÇARSAMBA' yazımı dahil)."""
+        norm = turkish_upper(header_text)
+        if not norm:
+            return None
+        if "PAZARTES" in norm:
+            return "Pazartesi"
+        if "SALI" in norm:
+            return "Salı"
+        if "ÇARŞAMB" in norm or "ÇARSAMB" in norm or "CARSAMB" in norm or "CARŞAMB" in norm:
+            return "Çarşamba"
+        if "PERŞEMB" in norm or "PERSEMB" in norm:
+            return "Perşembe"
+        if "CUMA" in norm and "CUMARTES" not in norm:
+            return "Cuma"
+        return None
+
+    @staticmethod
+    def _parse_eokul_teacher_cell(cell_text: str) -> List[Tuple[str, str]]:
+        """
+        Öğretmen bazlı e-Okul hücresini [(class_name, subject_name), ...] listesine ayrıştırır.
+        Ders adındaki virgülleri ('BEDEN EĞİTİMİ, OYUN VE SPOR <-> ...') bölmeden korur ve
+        birden fazla sınıf/ders içeren birleştirilmiş hücreleri doğru şekilde parçalar.
+        """
+        cleaned = clean_unicode_text(cell_text)
+        if not cleaned:
+            return []
+
+        raw_parts = re.split(r"(?i)(?<=Şubesi)\s*,\s*", cleaned)
+        parts: List[str] = []
+        for part in raw_parts:
+            part = part.strip(" ,")
+            if not part:
+                continue
+            if part.count("<->") > 1:
+                sub_parts = re.split(r",\s*(?=[^,]*<->)", part)
+                parts.extend(sp.strip(" ,") for sp in sub_parts if sp.strip(" ,"))
+            else:
+                parts.append(part)
+
+        results: List[Tuple[str, str]] = []
+        for entry in parts:
+            if "<->" in entry:
+                subj_raw, cls_raw = entry.split("<->", 1)
+                c_norm = normalize_class_name(cls_raw)
+                s_norm = turkish_upper(subj_raw)
+                if c_norm or s_norm:
+                    results.append((c_norm, s_norm))
+            else:
+                s_norm = turkish_upper(entry)
+                if s_norm:
+                    results.append(("", s_norm))
+        return results
+
+    @staticmethod
     def parse_eokul_timetable_pdf(pdf_path: str) -> Dict[str, Any]:
         """
         e-Okul'dan alınan haftalık ders programı PDF çizelgesini ayrıştırır.
-        Sınıfları, ders saatlerini, öğretmenleri ve girdikleri dersleri çıkarır.
+        Hem Sınıf Bazlı (eski) hem de Öğretmen Bazlı ('ÖĞRETMEN HAFTALIK DERS PROGRAMI ÇİZGELGESİ')
+        resmi e-Okul PDF çıktısını otomatik tanır; sınıfları, zil saatlerini, öğretmenleri ve dersleri çıkarır.
         """
         if not os.path.exists(pdf_path):
             raise FileNotFoundError(f"PDF dosyası bulunamadı: {pdf_path}")
@@ -190,71 +307,174 @@ class SubstitutionService:
 
         teacher_schedules: Dict[str, Dict[str, Dict[int, Tuple[str, str]]]] = defaultdict(lambda: defaultdict(dict))
         teacher_subjects: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        teacher_explicit_branches: Dict[str, str] = {}
+        period_times: Dict[int, str] = {}
         classes_found = set()
         total_non_empty_cells = 0
+        max_period = 0
+        detected_teacher_pages = 0
+        detected_class_pages = 0
 
-        for page in doc:
-            lines = [clean_unicode_text(l) for l in page.get_text("text").split("\n") if clean_unicode_text(l)]
-            if len(lines) < 4:
-                continue
-
-            header_line = lines[3]
-            class_raw = header_line.split("2026-2027")[0].strip() if "2026-2027" in header_line else header_line
-            class_name = normalize_class_name(class_raw)
-            classes_found.add(class_name)
-
-            tabs = page.find_tables()
-            if not tabs.tables:
-                continue
-
-            table = tabs.tables[0].extract()
-            for row in table[1:]:
-                try:
-                    p_str = clean_unicode_text(row[0])
-                    period_num = int(p_str)
-                except Exception:
+        try:
+            for page in doc:
+                raw_text = page.get_text("text")
+                lines = [clean_unicode_text(l) for l in raw_text.split("\n") if clean_unicode_text(l)]
+                if len(lines) < 3:
                     continue
 
-                for col_idx in range(2, 7):
-                    day_name = days[col_idx - 2]
-                    cell = row[col_idx]
-                    if not cell or not clean_unicode_text(cell):
+                if SubstitutionService._is_eokul_teacher_page(raw_text):
+                    detected_teacher_pages += 1
+                    m_name = re.search(r"Öğretmen\s+Adı\s+Soyadı\s*:\s*(.+)", raw_text, re.IGNORECASE)
+                    if not m_name:
                         continue
-
-                    c_lines = [clean_unicode_text(l) for l in cell.strip().split("\n") if clean_unicode_text(l)]
-                    if not c_lines:
-                        continue
-
-                    # Seçmeli Ders ve Normal Ders format ayrımı
-                    if "SEÇMELİ" in c_lines[0].upper() and len(c_lines) > 1 and "-" in c_lines[1]:
-                        parts = c_lines[1].split("-", 1)
-                        t_name = clean_unicode_text(parts[0])
-                        s_name = clean_unicode_text(parts[1])
-                        if len(c_lines) > 2:
-                            s_name += " " + " ".join(c_lines[2:])
-                    elif "-" in c_lines[0]:
-                        parts = c_lines[0].split("-", 1)
-                        t_name = clean_unicode_text(parts[0])
-                        s_name = clean_unicode_text(parts[1])
-                        if len(c_lines) > 1:
-                            s_name += " " + " ".join(c_lines[1:])
-                    else:
-                        t_name = clean_unicode_text(c_lines[-1])
-                        s_name = clean_unicode_text(" ".join(c_lines[:-1]))
-
-                    t_name = t_name.upper()
-                    s_name = s_name.upper()
-
-                    # Aliases kontrolü (Örn: İLKNUR AKBAŞ UZUN <-> İLKNUR UZUN)
+                    t_name_raw = m_name.group(1)
+                    if re.search(r"Branşı\s*:", t_name_raw, re.IGNORECASE):
+                        t_name_raw = re.split(r"Branşı\s*:", t_name_raw, maxsplit=1, flags=re.IGNORECASE)[0]
+                    t_name = turkish_upper(t_name_raw)
                     t_name = NAME_ALIASES.get(t_name, t_name)
+                    if not t_name:
+                        continue
 
-                    teacher_schedules[t_name][day_name][period_num] = (class_name, s_name)
-                    teacher_subjects[t_name][s_name] += 1
-                    total_non_empty_cells += 1
+                    # Öğretmenin hiç dersi olmasa bile sözlükte yer almasını sağla
+                    _ = teacher_schedules[t_name]
+
+                    m_branch = re.search(r"Branşı\s*:\s*(.+)", raw_text, re.IGNORECASE)
+                    if m_branch:
+                        branch_str = clean_unicode_text(m_branch.group(1))
+                        if branch_str:
+                            teacher_explicit_branches[t_name] = branch_str
+
+                    tabs = page.find_tables()
+                    if not tabs.tables:
+                        continue
+                    table = tabs.tables[0].extract()
+                    if not table or len(table) < 2:
+                        continue
+
+                    col_to_day: Dict[int, str] = {}
+                    for col_idx, hdr_cell in enumerate(table[0]):
+                        mapped_day = SubstitutionService._map_eokul_day_header(hdr_cell or "")
+                        if mapped_day:
+                            col_to_day[col_idx] = mapped_day
+                    if not col_to_day:
+                        col_to_day = {idx + 1: d for idx, d in enumerate(days) if idx + 1 < len(table[0])}
+
+                    for row in table[1:]:
+                        if not row:
+                            continue
+                        p_cell = clean_unicode_text(row[0] or "")
+                        m_p = re.search(r"(\d+)\s*\.\s*DERS", p_cell, re.IGNORECASE)
+                        if m_p:
+                            period_num = int(m_p.group(1))
+                        else:
+                            try:
+                                period_num = int(p_cell)
+                            except Exception:
+                                continue
+
+                        if period_num > max_period:
+                            max_period = period_num
+
+                        m_time = re.search(r"(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})", p_cell)
+                        if m_time:
+                            period_times[period_num] = f"{m_time.group(1)} - {m_time.group(2)}"
+
+                        for col_idx, day_name in col_to_day.items():
+                            if col_idx >= len(row):
+                                continue
+                            entries = SubstitutionService._parse_eokul_teacher_cell(row[col_idx] or "")
+                            if not entries:
+                                continue
+
+                            unique_classes: List[str] = []
+                            unique_subjects: List[str] = []
+                            for c_norm, s_norm in entries:
+                                if c_norm:
+                                    classes_found.add(c_norm)
+                                    if c_norm not in unique_classes:
+                                        unique_classes.append(c_norm)
+                                if s_norm:
+                                    teacher_subjects[t_name][s_norm] += 1
+                                    if s_norm not in unique_subjects:
+                                        unique_subjects.append(s_norm)
+
+                            combined_class = ", ".join(unique_classes)
+                            combined_subject = " / ".join(unique_subjects)
+                            teacher_schedules[t_name][day_name][period_num] = (combined_class, combined_subject)
+                            total_non_empty_cells += 1
+                else:
+                    if len(lines) < 4:
+                        continue
+                    detected_class_pages += 1
+                    header_line = lines[3]
+                    class_raw = header_line.split("2026-2027")[0].strip() if "2026-2027" in header_line else header_line
+                    class_name = normalize_class_name(class_raw)
+                    classes_found.add(class_name)
+
+                    tabs = page.find_tables()
+                    if not tabs.tables:
+                        continue
+
+                    table = tabs.tables[0].extract()
+                    for row in table[1:]:
+                        try:
+                            p_str = clean_unicode_text(row[0])
+                            period_num = int(p_str)
+                        except Exception:
+                            continue
+
+                        if period_num > max_period:
+                            max_period = period_num
+                        if len(row) > 1 and row[1]:
+                            m_time = re.search(r"(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})", clean_unicode_text(row[1]))
+                            if m_time:
+                                period_times[period_num] = f"{m_time.group(1)} - {m_time.group(2)}"
+
+                        for col_idx in range(2, 7):
+                            if col_idx >= len(row):
+                                continue
+                            day_name = days[col_idx - 2]
+                            cell = row[col_idx]
+                            if not cell or not clean_unicode_text(cell):
+                                continue
+
+                            c_lines = [clean_unicode_text(l) for l in cell.strip().split("\n") if clean_unicode_text(l)]
+                            if not c_lines:
+                                continue
+
+                            # Seçmeli Ders ve Normal Ders format ayrımı
+                            if "SEÇMELİ" in turkish_upper(c_lines[0]) and len(c_lines) > 1 and "-" in c_lines[1]:
+                                parts = c_lines[1].split("-", 1)
+                                t_name = clean_unicode_text(parts[0])
+                                s_name = clean_unicode_text(parts[1])
+                                if len(c_lines) > 2:
+                                    s_name += " " + " ".join(c_lines[2:])
+                            elif "-" in c_lines[0]:
+                                parts = c_lines[0].split("-", 1)
+                                t_name = clean_unicode_text(parts[0])
+                                s_name = clean_unicode_text(parts[1])
+                                if len(c_lines) > 1:
+                                    s_name += " " + " ".join(c_lines[1:])
+                            else:
+                                t_name = clean_unicode_text(c_lines[-1])
+                                s_name = clean_unicode_text(" ".join(c_lines[:-1]))
+
+                            t_name = turkish_upper(t_name)
+                            s_name = turkish_upper(s_name)
+
+                            # Aliases kontrolü (Örn: İLKNUR AKBAŞ UZUN <-> İLKNUR UZUN)
+                            t_name = NAME_ALIASES.get(t_name, t_name)
+
+                            teacher_schedules[t_name][day_name][period_num] = (class_name, s_name)
+                            teacher_subjects[t_name][s_name] += 1
+                            total_non_empty_cells += 1
+        finally:
+            doc.close()
 
         teacher_info: Dict[str, Dict[str, Any]] = {}
         for t_name, schedule_dict in teacher_schedules.items():
-            branch = determine_teacher_branch(teacher_subjects[t_name])
+            explicit_branch = teacher_explicit_branches.get(t_name, "")
+            branch = explicit_branch if explicit_branch else determine_teacher_branch(teacher_subjects[t_name])
             total_lessons = sum(len(p) for p in schedule_dict.values())
             teacher_info[t_name] = {
                 "branch": branch,
@@ -263,17 +483,27 @@ class SubstitutionService:
                 "subjects": dict(teacher_subjects[t_name])
             }
 
+        pdf_format = (
+            "eokul_teacher_pdf"
+            if detected_teacher_pages >= detected_class_pages and detected_teacher_pages > 0
+            else "eokul_class_pdf"
+        )
+
         return {
             "teachers": teacher_info,
             "classes": sorted(list(classes_found)),
-            "total_lessons": total_non_empty_cells
+            "total_lessons": total_non_empty_cells,
+            "format": pdf_format,
+            "period_times": dict(sorted(period_times.items())),
+            "max_period": max(7, max_period),
         }
 
     def import_timetables_from_pdf(
         self,
         pdf_path: str,
         auto_create_missing_teachers: bool = True,
-        clear_existing: bool = True
+        clear_existing: bool = True,
+        update_period_times: bool = False,
     ) -> Dict[str, int]:
         """
         e-Okul PDF'inden haftalık ders programlarını ve öğretmenleri veritabanına aktarır.
@@ -281,22 +511,25 @@ class SubstitutionService:
         parsed = self.parse_eokul_timetable_pdf(pdf_path)
         teachers_data = parsed["teachers"]
         days = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma"]
+        max_period = int(parsed.get("max_period", 7) or 7)
 
         existing_teachers = self.db.get_teachers()
-        teacher_by_name = {t.name.upper(): t for t in existing_teachers}
+        teacher_by_name = {turkish_upper(t.name): t for t in existing_teachers}
 
         new_teachers_count = 0
         if auto_create_missing_teachers:
             for t_name, t_info in teachers_data.items():
-                if t_name not in teacher_by_name:
+                t_key = turkish_upper(t_name)
+                if t_key not in teacher_by_name:
                     # Kısmi eşleşme var mı kontrol et
                     matched = None
                     for ex_t in existing_teachers:
-                        if ex_t.name.upper() in t_name or t_name in ex_t.name.upper():
+                        ex_key = turkish_upper(ex_t.name)
+                        if ex_key in t_key or t_key in ex_key:
                             matched = ex_t
                             break
                     if matched:
-                        teacher_by_name[t_name] = matched
+                        teacher_by_name[t_key] = matched
                     else:
                         new_t = Teacher(
                             name=t_name,
@@ -305,7 +538,7 @@ class SubstitutionService:
                             notes="e-Okul PDF İçe Aktarım"
                         )
                         self.db.save_teacher(new_t)
-                        teacher_by_name[t_name] = new_t
+                        teacher_by_name[t_key] = new_t
                         existing_teachers.append(new_t)
                         new_teachers_count += 1
 
@@ -314,21 +547,23 @@ class SubstitutionService:
 
         lessons_to_save: List[TeacherLesson] = []
         for t_name, t_info in teachers_data.items():
-            teacher = teacher_by_name.get(t_name)
+            t_key = turkish_upper(t_name)
+            teacher = teacher_by_name.get(t_key)
             if not teacher:
                 # Kısmi eşleşme kontrol et
                 for ex_t in existing_teachers:
-                    if ex_t.name.upper() in t_name or t_name in ex_t.name.upper():
+                    ex_key = turkish_upper(ex_t.name)
+                    if ex_key in t_key or t_key in ex_key:
                         teacher = ex_t
                         break
             if not teacher:
                 continue
 
             sched = t_info["schedule"]
-            # 5 gün x 7 saat = 35 saatlik tam çizelgeyi oluştur
+            # 5 gün x max_period saatlik tam çizelgeyi oluştur
             for day_name in days:
                 day_lessons = sched.get(day_name, {})
-                for p_num in range(1, 8):
+                for p_num in range(1, max_period + 1):
                     if p_num in day_lessons:
                         c_name, s_name = day_lessons[p_num]
                         l = TeacherLesson(
@@ -352,6 +587,12 @@ class SubstitutionService:
 
         if lessons_to_save:
             self.db.save_teacher_lessons_batch(lessons_to_save)
+
+        if update_period_times and parsed.get("period_times"):
+            if hasattr(self.db, "set_period_times"):
+                self.db.set_period_times(parsed["period_times"])
+            if hasattr(self.db, "set_setting"):
+                self.db.set_setting("daily_lesson_count", str(max_period))
 
         logger.info(f"e-Okul PDF'ten {len(lessons_to_save)} adet ders programı kaydı aktarıldı. Yeni öğretmen: {new_teachers_count}")
         return {
@@ -680,17 +921,27 @@ class SubstitutionService:
         exclude_teacher_ids: Optional[List[str]] = None,
         active_substitutions: Optional[List[SubstitutionAssignment]] = None,
         allow_branch_peers_ek_ders: bool = True,
-        assign_tandem_for_unassigned: bool = False
+        assign_tandem_for_unassigned: bool = False,
+        absent_status: Optional[str] = None
     ) -> List[SubstitutionAssignment]:
         """
         Gelmeyen öğretmenin dolu derslerini boş nöbetçiler ve okuldaki boş branşdaş öğretmenlerle eşleştirir:
         1. Katman 1 (Boş Nöbetçiler): O gün nöbetçi olup o saatte boş olan öğretmenler (varsa aynı branş öncelikli).
-        2. Katman 2 (Ek Ders Fırsatı): Nöbetçiler o saatte doluysa ve izin verildiyse, SADECE okulda o an boş olan AYNI BRANŞTAKİ öğretmenler ek ders karşılığı atanır.
+        2. Katman 2 (Ek Ders Fırsatı): Nöbetçiler o saatte doluysa ve izin verildiyse (görevli-izinli hariç), SADECE okulda o an boş olan AYNI BRANŞTAKİ öğretmenler ek ders karşılığı atanır.
         3. Katman 3 (Kat Nöbetçisi): Başka branştan nöbetçi olmayan öğretmen derse sokulamaz; nöbetçi kat sorumlusu gözetmen atanır.
         """
         resolved_week = self._ensure_week_start(date_str if date_str else week_start)
         absent_teacher = next((t for t in self.db.get_teachers() if t.id == absent_teacher_id), None)
         absent_branch = absent_teacher.branch if absent_teacher else ""
+
+        effective_status = absent_status
+        if effective_status is None:
+            for r in self.db.get_attendance_records(date_str=date_str):
+                if r.teacher_id == absent_teacher_id:
+                    effective_status = r.status
+                    break
+        is_official_duty = is_official_duty_status(effective_status)
+        effective_allow_branch_peers = allow_branch_peers_ek_ders and (not is_official_duty)
 
         absent_lessons = self.get_teacher_schedule(absent_teacher_id, day_name)
         busy_lessons = [l for l in absent_lessons if not l.is_free]
@@ -755,7 +1006,7 @@ class SubstitutionService:
                 if p in school_free_periods.get(t.id, [])
                 and t.id not in duty_assigned_at_period[p]
                 and is_same_branch(t.branch, absent_branch)
-            ]
+            ] if effective_allow_branch_peers else []
 
         # MRV: En az alternatifi olan ders saatlerini önce planla
         sorted_lessons = sorted(
@@ -796,7 +1047,7 @@ class SubstitutionService:
                     eligible_duty.sort(key=duty_fairness_key)
                     chosen = eligible_duty[0]
                     assignment_tier = 1
-                elif allow_branch_peers_ek_ders and available_school:
+                elif effective_allow_branch_peers and available_school:
                     # 2. Aşama: Nöbetçiler o saatte doluysa, SADECE okulda o saatte boş olan kendi branşındaki öğretmene ek ders öner
                     eligible_school = [
                         t for t in available_school
@@ -826,8 +1077,12 @@ class SubstitutionService:
                     break
 
                 if assignment_tier == 1:
-                    is_ek = is_same_branch(chosen.branch, absent_branch)
-                    note = "⭐ Ek Ders Yazılacak (Branş Nöbetçisi)" if is_ek else "Nöbet Görevi (İkame Doldurma)"
+                    if is_official_duty:
+                        is_ek = False
+                        note = "Nöbet Görevi (Görevli-İzinli Yerine - Ek Ders Yok)"
+                    else:
+                        is_ek = is_same_branch(chosen.branch, absent_branch)
+                        note = "⭐ Ek Ders Yazılacak (Branş Nöbetçisi)" if is_ek else "Nöbet Görevi (İkame Doldurma)"
                 elif assignment_tier == 2:
                     is_ek = True
                     note = "⭐ Ek Ders Teklifi (Branşdaş Öğretmen)"
@@ -854,7 +1109,7 @@ class SubstitutionService:
                         current_items = period_assignments.get(p, [])
                         if current_items and len(current_items) == 1 and current_items[0][0].id != u_teach.id:
                             prim_t = current_items[0][0]
-                            is_ek = is_same_branch(u_teach.branch, absent_branch)
+                            is_ek = False if is_official_duty else is_same_branch(u_teach.branch, absent_branch)
                             note = f"👥 Ortak/Eşli İkame: {prim_t.name} ile birlikte ({lesson.class_name})\n✓ Boş saatinde adil iş yükü paylaşımı"
                             period_assignments[p].append((u_teach, is_ek, note))
                             duty_assigned_at_period[p].add(u_teach.id)
@@ -901,22 +1156,27 @@ class SubstitutionService:
         week_start: str,
         teachers_per_lesson: int = 1,
         allow_branch_peers_ek_ders: bool = True,
-        assign_tandem_for_unassigned: bool = False
+        assign_tandem_for_unassigned: bool = False,
+        absent_statuses: Optional[Dict[str, str]] = None
     ) -> Dict[str, List[SubstitutionAssignment]]:
         """
         Birden fazla gelmeyen öğretmenin derslerini tek bir küresel adalet optimizasyonuyla dağıtır.
         - Tüm gelmeyen öğretmenleri nöbetçi havuzundan muaf tutar.
         - Hiçbir nöbetçiyi aynı saatte iki farklı sınıfa çakıştırmaz.
         - 1. Katman: O günün boş nöbetçileri (aynı branş öncelikli).
-        - 2. Katman: Nöbetçiler o saatte doluysa, SADECE o saatte boş olan AYNI BRANŞTAKİ okul öğretmenleri ek ders teklifi olarak atanır.
+        - 2. Katman: Nöbetçiler o saatte doluysa, SADECE o saatte boş olan AYNI BRANŞTAKİ okul öğretmenleri ek ders teklifi olarak atanır (Görevli-izinliler hariç).
         - 3. Katman: Kat nöbetçisi gözetimi (farklı branştan nöbetçi olmayan öğretmen derse sokulmaz).
         """
         resolved_week = self._ensure_week_start(date_str if date_str else week_start)
         teachers = {t.id: t for t in self.db.get_teachers()}
         all_absent_ids = set(absent_teacher_ids)
-        # Attendance kayıtlarındaki diğer gelmeyenleri de ekle
+        att_status_map: Dict[str, str] = {}
+        # Attendance kayıtlarındaki diğer gelmeyenleri ve devamsızlık nedenlerini topla
         for r in self.db.get_attendance_records(date_str=date_str):
             all_absent_ids.add(r.teacher_id)
+            att_status_map[r.teacher_id] = r.status
+        if absent_statuses:
+            att_status_map.update(absent_statuses)
 
         duty_info_list = self.get_day_duty_teachers(resolved_week, day_name)
         # Nöbetçi havuzundan gelmeyen öğretmenleri tamamen ayıkla!
@@ -957,12 +1217,16 @@ class SubstitutionService:
         for task in all_tasks:
             p = task["period"]
             a_teach = task["absent_teacher"]
+            task_is_official = is_official_duty_status(att_status_map.get(a_teach.id))
+            can_offer_peer = allow_branch_peers_ek_ders and (not task_is_official)
             free_duty_count = sum(1 for d in duty_candidates if p in d["free_periods"])
             free_same_branch_school = sum(
                 1 for t in school_candidates
                 if p in school_free_periods.get(t.id, []) and is_same_branch(t.branch, a_teach.branch)
-            ) if allow_branch_peers_ek_ders else 0
+            ) if can_offer_peer else 0
             task["free_count"] = free_duty_count + free_same_branch_school
+            task["is_official_duty"] = task_is_official
+            task["can_offer_peer"] = can_offer_peer
 
         # Sıralama: En kısıtlı ders saatlerini ve branş eşleşmesi olanları önce ele al
         all_tasks.sort(key=lambda x: (x["free_count"], x["period"]))
@@ -973,6 +1237,8 @@ class SubstitutionService:
             p = task["period"]
             a_teacher = task["absent_teacher"]
             lesson = task["lesson"]
+            task_is_official = task["is_official_duty"]
+            can_offer_peer = task["can_offer_peer"]
 
             # Bu saatte boşta olan VE bu saatte başka bir göreve verilmemiş nöbetçiler
             eligible_duty = [
@@ -1001,7 +1267,7 @@ class SubstitutionService:
                 assigned_teachers.append((chosen, 1))
 
             # 2. Aşama: Nöbetçi yetersiz/yoksa ve izin verildiyse SADECE kendi branşındaki boş öğretmenlere ek ders öner
-            if allow_branch_peers_ek_ders and len(assigned_teachers) < teachers_per_lesson:
+            if can_offer_peer and len(assigned_teachers) < teachers_per_lesson:
                 school_eligible = [
                     t for t in school_candidates
                     if p in school_free_periods.get(t.id, [])
@@ -1037,8 +1303,12 @@ class SubstitutionService:
             if assigned_teachers:
                 for t, tier in assigned_teachers:
                     if tier == 1:
-                        is_ek = is_same_branch(t.branch, a_teacher.branch)
-                        note = "⭐ Ek Ders Yazılacak (Branş Nöbetçisi)" if is_ek else "Nöbet Görevi (İkame Doldurma)"
+                        if task_is_official:
+                            is_ek = False
+                            note = "Nöbet Görevi (Görevli-İzinli Yerine - Ek Ders Yok)"
+                        else:
+                            is_ek = is_same_branch(t.branch, a_teacher.branch)
+                            note = "⭐ Ek Ders Yazılacak (Branş Nöbetçisi)" if is_ek else "Nöbet Görevi (İkame Doldurma)"
                     elif tier == 2:
                         is_ek = True
                         note = "⭐ Ek Ders Teklifi (Branşdaş Öğretmen)"
@@ -1093,7 +1363,7 @@ class SubstitutionService:
                             prim_name = prim_t.name if prim_t else "Nöbetçi Öğretmen"
                             a_teach_obj = teachers.get(a_id)
                             a_branch = a_teach_obj.branch if a_teach_obj else ""
-                            is_ek = is_same_branch(u_teach.branch, a_branch)
+                            is_ek = False if is_official_duty_status(att_status_map.get(a_id)) else is_same_branch(u_teach.branch, a_branch)
 
                             tandem_sub = SubstitutionAssignment(
                                 date_str=date_str,
@@ -1276,7 +1546,8 @@ class SubstitutionService:
         date_str: str,
         day_name: str,
         absent_teacher: Teacher,
-        assignments: List[SubstitutionAssignment]
+        assignments: List[SubstitutionAssignment],
+        absent_status: Optional[str] = None
     ) -> str:
         """
         Resmi Boş Ders Doldurma ve Nöbetçi Görevlendirme Fişini PDF olarak üretir.
@@ -1289,6 +1560,12 @@ class SubstitutionService:
         school = self.db.get_school_info()
         teachers = {t.id: t for t in self.db.get_teachers()}
         locations = {loc.id: loc for loc in self.db.get_locations()}
+
+        resolved_status = absent_status
+        if resolved_status is None:
+            for r in self.db.get_attendance_records(date_str=date_str, teacher_id=absent_teacher.id):
+                resolved_status = r.status
+                break
 
         # Duty assignments for location mapping
         duty_day_teachers = self.get_day_duty_teachers(date_str, day_name)
@@ -1357,7 +1634,8 @@ class SubstitutionService:
         elements.append(Paragraph(f"T.C.<br/>{school.city.upper()} / {school.district.upper()}<br/>{school.name.upper()} MÜDÜRLÜĞÜ", title_style))
         elements.append(Spacer(1, 8))
         elements.append(Paragraph("BOŞ DERS DOLDURMA / NÖBETÇİ ÖĞRETMEN GÖREVLENDİRME ÇİZELGESİ", subtitle_style))
-        elements.append(Spacer(1, 14))
+        elements.append(Spacer(1, 6))
+        elements.append(HRFlowable(width="100%", thickness=0.75, color=colors.HexColor("#CBD5E1"), spaceAfter=8))
 
         # Bilgi Satırı
         today_date = datetime.date.today().strftime("%d.%m.%Y")
@@ -1393,8 +1671,10 @@ class SubstitutionService:
             for s in subs:
                 duty_t = teachers.get(s.duty_teacher_id) if s.duty_teacher_id else None
                 if duty_t:
-                    is_ek = s.is_ek_ders or is_same_branch(duty_t.branch, absent_teacher.branch)
-                    ek_tag = "<br/>&nbsp;&nbsp;<font color='#1D4ED8'><b>[⭐ Ek Ders Hak Eder - Branş Öğretmeni]</b></font>" if is_ek else ""
+                    is_ek, _ = is_substitution_ek_ders_eligible(
+                        s.is_ek_ders, duty_t.branch, absent_teacher.branch, resolved_status
+                    )
+                    ek_tag = "<br/>&nbsp;&nbsp;<font color='#1D4ED8'><b>[Ek Ders Hak Eder - Branş Öğretmeni]</b></font>" if is_ek else ""
                     t_str = f"• <b>{duty_t.name}</b>{ek_tag}" if len(subs) > 1 else f"<b>{duty_t.name}</b>{ek_tag}"
                     l_str = teacher_loc_map.get(duty_t.id, "—")
                 else:
@@ -1421,14 +1701,19 @@ class SubstitutionService:
 
         col_widths = [45, 75, 45, 55, 170, 65, 65]
         t = Table(table_data, colWidths=col_widths, repeatRows=1)
-        t.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#E5E7EB")),
+        tbl_styles = [
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#E2E8F0")),
             ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
             ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#64748B")),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#94A3B8")),
+            ('BOX', (0, 0), (-1, -1), 1, colors.HexColor("#334155")),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
             ('TOPPADDING', (0, 0), (-1, -1), 6),
-        ]))
+        ]
+        for r_idx in range(1, len(table_data)):
+            if r_idx % 2 == 0:
+                tbl_styles.append(('BACKGROUND', (0, r_idx), (-1, r_idx), colors.HexColor("#F8FAFC")))
+        t.setStyle(TableStyle(tbl_styles))
         elements.append(t)
         elements.append(Spacer(1, 20))
 
@@ -1436,7 +1721,7 @@ class SubstitutionService:
         note_text = (
             "<i>* Nöbetçi öğretmenler boş ders saatlerinde yukarıda belirtilen sınıflara nezaret etmekle yükümlüdür. "
             "(MEB Okul Öncesi ve İlköğretim Kurumları Yönetmeliği Madde 44)<br/>"
-            "* Gelmeyen öğretmenle aynı branşta olup derse giren nöbetçi öğretmenlere ilgili mevzuat uyarınca ek ders ücreti tahakkuk ettirilir.</i>"
+            "* Gelmeyen (raporlu/izinli/sevkli) öğretmenle aynı branşta olup derse giren nöbetçi öğretmenlere ilgili mevzuat uyarınca ek ders ücreti tahakkuk ettirilir. Görevli-izinli (Md. 16) öğretmenlerin yerine yapılan görevlendirmelerde ek ders yazılmaz.</i>"
         )
         elements.append(Paragraph(note_text, meta_style))
         elements.append(Spacer(1, 30))
@@ -1464,7 +1749,8 @@ class SubstitutionService:
         date_str: str,
         day_name: str,
         absent_teacher: Teacher,
-        assignments: List[SubstitutionAssignment]
+        assignments: List[SubstitutionAssignment],
+        absent_status: Optional[str] = None
     ) -> str:
         """
         Yazdırılabilir resmi HTML görevlendirme fişi üretir.
@@ -1473,6 +1759,12 @@ class SubstitutionService:
         teachers = {t.id: t for t in self.db.get_teachers()}
         duty_day_teachers = self.get_day_duty_teachers(date_str, day_name)
         teacher_loc_map = {d["teacher"].id: (d["location"].name if d["location"] else "-") for d in duty_day_teachers}
+
+        resolved_status = absent_status
+        if resolved_status is None:
+            for r in self.db.get_attendance_records(date_str=date_str, teacher_id=absent_teacher.id):
+                resolved_status = r.status
+                break
 
         today_date = datetime.date.today().strftime("%d.%m.%Y")
 
@@ -1496,7 +1788,9 @@ class SubstitutionService:
             for s in subs:
                 duty_t = teachers.get(s.duty_teacher_id) if s.duty_teacher_id else None
                 if duty_t:
-                    is_ek = s.is_ek_ders or is_same_branch(duty_t.branch, absent_teacher.branch)
+                    is_ek, _ = is_substitution_ek_ders_eligible(
+                        s.is_ek_ders, duty_t.branch, absent_teacher.branch, resolved_status
+                    )
                     ek_badge = " <span style='background:#dbeafe; color:#1e40af; font-size:10px; padding:2px 6px; border-radius:3px; font-weight:bold;'>⭐ Ek Ders Hak Eder (Branş)</span>" if is_ek else ""
                     t_str = f"• {duty_t.name}{ek_badge}" if len(subs) > 1 else f"{duty_t.name}{ek_badge}"
                     l_str = teacher_loc_map.get(duty_t.id, "—")
@@ -1591,11 +1885,7 @@ class SubstitutionService:
     </style>
 </head>
 <body>
-    <div class="no-print">
-        <button onclick="window.print()" style="padding: 8px 16px; background:#2563eb; color:#fff; border:none; border-radius:4px; cursor:pointer; font-weight:bold;">
-            🖨️ Sayfayı Yazdır
-        </button>
-    </div>
+    <!--COPY_TOOLBAR-->
 
     <div class="header">
         <div class="title">
@@ -1631,7 +1921,7 @@ class SubstitutionService:
 
     <div style="font-size:11px; font-style:italic; color:#64748b; line-height:1.5;">
         * Nöbetçi öğretmenler boş ders saatlerinde yukarıda belirtilen sınıflara nezaret etmekle yükümlüdür. (MEB Yönetmeliği Md. 44)<br/>
-        * Gelmeyen öğretmenle aynı branşta olup derse giren nöbetçi öğretmenlere ilgili mevzuat uyarınca ek ders ücreti tahakkuk ettirilir.
+        * Gelmeyen (raporlu/izinli/sevkli) öğretmenle aynı branşta olup derse giren nöbetçi öğretmenlere ilgili mevzuat uyarınca ek ders ücreti tahakkuk ettirilir. Görevli-izinli (Md. 16) öğretmenlerin yerine yapılan görevlendirmelerde ek ders yazılmaz.
     </div>
 
     <div class="signature-block">
@@ -1640,16 +1930,46 @@ class SubstitutionService:
         <div style="font-weight:bold;">{school.principal_name}</div>
         <div>Okul Müdürü</div>
     </div>
+    <!--COPY_SCRIPT-->
 </body>
 </html>
 """
-        from logic.export_service import resolve_writable_output_path
+        from logic.export_service import (
+            HTML_COPY_SCRIPT_HTML,
+            HTML_COPY_TOOLBAR_HTML,
+            resolve_writable_output_path,
+        )
+        html_content = (
+            html_content
+            .replace("<!--COPY_TOOLBAR-->", HTML_COPY_TOOLBAR_HTML)
+            .replace("<!--COPY_SCRIPT-->", HTML_COPY_SCRIPT_HTML)
+        )
         output_path = str(resolve_writable_output_path(Path(output_path)))
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(html_content)
 
         logger.info(f"İkame görevlendirme HTML belgesi oluşturuldu: {output_path}")
         return output_path
+
+    def _group_daily_substitutions(
+        self,
+        assignments: List[SubstitutionAssignment],
+        teachers: Dict[str, Teacher]
+    ) -> Tuple[List[List[SubstitutionAssignment]], int, int]:
+        """Günlük ikame atamalarını (period, absent_teacher_id) anahtarıyla gruplar ve özet sayıları döner."""
+        grouped: Dict[Tuple[int, str], List[SubstitutionAssignment]] = {}
+        for a in assignments:
+            key = (a.period, a.absent_teacher_id or "")
+            grouped.setdefault(key, []).append(a)
+
+        sorted_keys = sorted(
+            grouped.keys(),
+            key=lambda k: (k[0], teachers[k[1]].name if k[1] in teachers else "", k[1])
+        )
+        groups = [grouped[k] for k in sorted_keys]
+        total_lesson_hours = len(groups)
+        total_duty_entries = sum(1 for a in assignments if a.duty_teacher_id)
+        return groups, total_lesson_hours, total_duty_entries
 
     def export_daily_substitutions_pdf(
         self,
@@ -1734,18 +2054,28 @@ class SubstitutionService:
         elements.append(Paragraph(f"T.C.<br/>{school.city.upper()} / {school.district.upper()}<br/>{school.name.upper()} MÜDÜRLÜĞÜ", title_style))
         elements.append(Spacer(1, 6))
         elements.append(Paragraph("GÜNLÜK BOŞ DERS DOLDURMA VE NÖBETÇİ ÖĞRETMEN GÖREVLENDİRME ÇİZELGESİ", subtitle_style))
-        elements.append(Spacer(1, 10))
+        elements.append(Spacer(1, 6))
+        elements.append(HRFlowable(width="100%", thickness=0.75, color=colors.HexColor("#CBD5E1"), spaceAfter=6))
 
         today_date = datetime.date.today().strftime("%d.%m.%Y")
         absent_ids = list({a.absent_teacher_id for a in assignments if a.absent_teacher_id})
         absent_names = [teachers[aid].name for aid in absent_ids if aid in teachers]
         absent_summary = ", ".join(absent_names) if absent_names else "Belirtilmemiş"
 
+        grouped_assignments, total_lesson_hours, total_duty_entries = self._group_daily_substitutions(
+            assignments, teachers
+        )
+        count_summary = (
+            f"{total_lesson_hours} ders saati ({total_duty_entries} öğretmen ataması)"
+            if total_duty_entries > total_lesson_hours
+            else f"{total_lesson_hours} ders saati"
+        )
+
         meta_text = (
             f"<b>Tarih / Gün:</b> {date_str} ({day_name}) &nbsp;&nbsp;|&nbsp;&nbsp; "
             f"<b>Gelmeyen Öğretmenler ({len(absent_names)}):</b> {absent_summary}<br/>"
             f"<b>Düzenleme Tarihi:</b> {today_date} &nbsp;&nbsp;|&nbsp;&nbsp; "
-            f"<b>Toplam Görevlendirme:</b> {len(assignments)} ders saati"
+            f"<b>Toplam Görevlendirme:</b> {count_summary}"
         )
         elements.append(Paragraph(meta_text, meta_style))
         elements.append(Spacer(1, 10))
@@ -1753,57 +2083,86 @@ class SubstitutionService:
         headers = ["Ders", "Saat", "Gelmeyen Öğretmen", "Sınıf", "Ders Adı", "Görevli Nöbetçi", "Nöbet Yeri", "İmza"]
         table_data = [[Paragraph(h, cell_bold) for h in headers]]
 
-        sorted_assignments = sorted(
-            assignments,
-            key=lambda x: (x.period, teachers.get(x.absent_teacher_id).name if teachers.get(x.absent_teacher_id) else "")
-        )
-
         period_times = self.get_period_times()
-        for a in sorted_assignments:
-            time_interval = period_times.get(a.period, "")
-            absent_t = teachers.get(a.absent_teacher_id)
+        att_status_map = {r.teacher_id: r.status for r in self.db.get_attendance_records(date_str=date_str)}
+        for subs in grouped_assignments:
+            first = subs[0]
+            time_interval = period_times.get(first.period, "")
+            absent_t = teachers.get(first.absent_teacher_id)
             absent_str = f"<b>{absent_t.name}</b>" if absent_t else "—"
             if absent_t and absent_t.branch:
                 absent_str += f"<br/><font size='7' color='#64748B'>({absent_t.branch})</font>"
 
-            duty_t = teachers.get(a.duty_teacher_id) if a.duty_teacher_id else None
-            if duty_t:
-                is_ek = a.is_ek_ders or (absent_t and is_same_branch(duty_t.branch, absent_t.branch))
-                ek_tag = "<br/><font size='7' color='#1D4ED8'><b>[⭐ Ek Ders (Branş)]</b></font>" if is_ek else ""
-                duty_str = f"<b>{duty_t.name}</b>{ek_tag}"
-                loc_str = teacher_loc_map.get(duty_t.id, "—")
+            valid_subs = [s for s in subs if s.duty_teacher_id]
+            if valid_subs:
+                is_multi = len(valid_subs) > 1
+                duty_lines = []
+                loc_lines = []
+                sig_lines = []
+                for s in valid_subs:
+                    duty_t = teachers.get(s.duty_teacher_id)
+                    if duty_t:
+                        is_ek, _ = is_substitution_ek_ders_eligible(
+                            s.is_ek_ders,
+                            duty_t.branch,
+                            absent_t.branch if absent_t else "",
+                            att_status_map.get(s.absent_teacher_id)
+                        )
+                        ek_tag = "<br/><font size='7' color='#1D4ED8'><b>[Ek Ders (Branş)]</b></font>" if is_ek else ""
+                        t_line = f"• <b>{duty_t.name}</b>{ek_tag}" if is_multi else f"<b>{duty_t.name}</b>{ek_tag}"
+                        l_line = teacher_loc_map.get(duty_t.id, "—")
+                        s_line = "..............."
+                        if is_multi and is_ek:
+                            l_line += "<br/>&nbsp;"
+                            s_line += "<br/>&nbsp;"
+                    else:
+                        t_line = "• —" if is_multi else "—"
+                        l_line = "—"
+                        s_line = "..............."
+                    duty_lines.append(t_line)
+                    loc_lines.append(l_line)
+                    sig_lines.append(s_line)
+                duty_str = "<br/>".join(duty_lines)
+                loc_str = "<br/>".join(loc_lines)
+                sig_str = "<br/>".join(sig_lines)
             else:
                 duty_str = "<font color='#DC2626'><i>Boş / Atanmadı</i></font>"
                 loc_str = "—"
+                sig_str = "..............."
 
             row = [
-                Paragraph(f"<b>{a.period}. Ders</b>", cell_style),
+                Paragraph(f"<b>{first.period}. Ders</b>", cell_style),
                 Paragraph(time_interval, cell_style),
                 Paragraph(absent_str, cell_style),
-                Paragraph(f"<b>{a.class_name}</b>", cell_style),
-                Paragraph(a.subject_code, cell_style),
+                Paragraph(f"<b>{first.class_name}</b>", cell_style),
+                Paragraph(first.subject_code, cell_style),
                 Paragraph(duty_str, cell_style),
                 Paragraph(loc_str, cell_style),
-                Paragraph("...............", cell_style)
+                Paragraph(sig_str, cell_style)
             ]
             table_data.append(row)
 
         col_widths = [45, 65, 95, 45, 55, 125, 55, 50]
         t = Table(table_data, colWidths=col_widths, repeatRows=1)
-        t.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#E5E7EB")),
+        tbl_styles = [
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#E2E8F0")),
             ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
             ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#64748B")),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#94A3B8")),
+            ('BOX', (0, 0), (-1, -1), 1, colors.HexColor("#334155")),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
             ('TOPPADDING', (0, 0), (-1, -1), 5),
-        ]))
+        ]
+        for r_idx in range(1, len(table_data)):
+            if r_idx % 2 == 0:
+                tbl_styles.append(('BACKGROUND', (0, r_idx), (-1, r_idx), colors.HexColor("#F8FAFC")))
+        t.setStyle(TableStyle(tbl_styles))
         elements.append(t)
         elements.append(Spacer(1, 14))
 
         note_text = (
             "<i>* Nöbetçi öğretmenler boş ders saatlerinde yukarıda belirtilen sınıflara nezaret etmekle yükümlüdür. (MEB Yönetmeliği Md. 44)<br/>"
-            "* Gelmeyen öğretmenle aynı branşta olup derse giren nöbetçi öğretmenlere ilgili mevzuat uyarınca ek ders tahakkuk ettirilir.</i>"
+            "* Gelmeyen (raporlu/izinli/sevkli) öğretmenle aynı branşta olup derse giren nöbetçi öğretmenlere ilgili mevzuat uyarınca ek ders tahakkuk ettirilir. Görevli-izinli (Md. 16) öğretmenlerin yerine yapılan görevlendirmelerde ek ders yazılmaz.</i>"
         )
         elements.append(Paragraph(note_text, meta_style))
         elements.append(Spacer(1, 20))
@@ -1841,40 +2200,68 @@ class SubstitutionService:
         absent_names = [teachers[aid].name for aid in absent_ids if aid in teachers]
         absent_summary = ", ".join(absent_names) if absent_names else "Belirtilmemiş"
 
-        sorted_assignments = sorted(
-            assignments,
-            key=lambda x: (x.period, teachers.get(x.absent_teacher_id).name if teachers.get(x.absent_teacher_id) else "")
+        grouped_assignments, total_lesson_hours, total_duty_entries = self._group_daily_substitutions(
+            assignments, teachers
+        )
+        count_summary = (
+            f"{total_lesson_hours} ders saati ({total_duty_entries} öğretmen ataması)"
+            if total_duty_entries > total_lesson_hours
+            else f"{total_lesson_hours} ders saati"
         )
 
         rows_html = ""
         period_times = self.get_period_times()
-        for a in sorted_assignments:
-            time_interval = period_times.get(a.period, "")
-            absent_t = teachers.get(a.absent_teacher_id)
+        att_status_map = {r.teacher_id: r.status for r in self.db.get_attendance_records(date_str=date_str)}
+        for subs in grouped_assignments:
+            first = subs[0]
+            time_interval = period_times.get(first.period, "")
+            absent_t = teachers.get(first.absent_teacher_id)
             absent_str = absent_t.name if absent_t else "—"
             if absent_t and absent_t.branch:
                 absent_str += f"<br/><small style='color:#64748B;'>({absent_t.branch})</small>"
 
-            duty_t = teachers.get(a.duty_teacher_id) if a.duty_teacher_id else None
-            if duty_t:
-                is_ek = a.is_ek_ders or (absent_t and is_same_branch(duty_t.branch, absent_t.branch))
-                ek_badge = " <span style='background:#dbeafe; color:#1e40af; font-size:10px; padding:2px 5px; border-radius:3px; font-weight:bold;'>⭐ Ek Ders</span>" if is_ek else ""
-                duty_str = f"<b>{duty_t.name}</b>{ek_badge}"
-                loc_str = teacher_loc_map.get(duty_t.id, "—")
+            valid_subs = [s for s in subs if s.duty_teacher_id]
+            if valid_subs:
+                is_multi = len(valid_subs) > 1
+                duty_lines = []
+                loc_lines = []
+                sig_lines = []
+                for s in valid_subs:
+                    duty_t = teachers.get(s.duty_teacher_id)
+                    if duty_t:
+                        is_ek, _ = is_substitution_ek_ders_eligible(
+                            s.is_ek_ders,
+                            duty_t.branch,
+                            absent_t.branch if absent_t else "",
+                            att_status_map.get(s.absent_teacher_id)
+                        )
+                        ek_badge = " <span style='background:#dbeafe; color:#1e40af; font-size:10px; padding:2px 5px; border-radius:3px; font-weight:bold;'>⭐ Ek Ders</span>" if is_ek else ""
+                        t_line = f"• <b>{duty_t.name}</b>{ek_badge}" if is_multi else f"<b>{duty_t.name}</b>{ek_badge}"
+                        l_line = teacher_loc_map.get(duty_t.id, "—")
+                    else:
+                        t_line = "• —" if is_multi else "—"
+                        l_line = "—"
+                    duty_lines.append(t_line)
+                    loc_lines.append(l_line)
+                    sig_lines.append("....................")
+                duty_str = "<br/>".join(duty_lines)
+                loc_str = "<br/>".join(loc_lines)
+                sig_str = "<br/>".join(sig_lines)
             else:
                 duty_str = "<span style='color:#dc2626;'><i>Boş / Atanmadı</i></span>"
                 loc_str = "—"
+                sig_str = "...................."
 
             rows_html += f"""
             <tr>
-                <td style="text-align:center; font-weight:bold;">{a.period}. Ders</td>
+                <td style="text-align:center; font-weight:bold;">{first.period}. Ders</td>
                 <td style="text-align:center;">{time_interval}</td>
                 <td>{absent_str}</td>
-                <td style="text-align:center; font-weight:bold;">{a.class_name}</td>
-                <td style="text-align:center;">{a.subject_code}</td>
-                <td>{duty_str}</td>
-                <td style="text-align:center;">{loc_str}</td>
-                <td style="text-align:center; color:#94a3b8;">....................</td>
+                <td style="text-align:center; font-weight:bold;">{first.class_name}</td>
+                <td style="text-align:center;">{first.subject_code}</td>
+                <td style="line-height:1.6;">{duty_str}</td>
+                <td style="text-align:center; line-height:1.6;">{loc_str}</td>
+                <td style="text-align:center; color:#94a3b8; line-height:1.6;">{sig_str}</td>
             </tr>
             """
 
@@ -1897,11 +2284,7 @@ class SubstitutionService:
     </style>
 </head>
 <body>
-    <div class="no-print" style="margin-bottom: 12px;">
-        <button onclick="window.print()" style="padding: 8px 16px; background:#2563eb; color:#fff; border:none; border-radius:4px; cursor:pointer; font-weight:bold;">
-            🖨️ Sayfayı Yazdır
-        </button>
-    </div>
+    <!--COPY_TOOLBAR-->
     <div class="header">
         <div class="title">T.C.<br/>{school.city.upper()} / {school.district.upper()}<br/>{school.name.upper()} MÜDÜRLÜĞÜ</div>
         <div class="subtitle">GÜNLÜK BOŞ DERS DOLDURMA VE NÖBETÇİ ÖĞRETMEN GÖREVLENDİRME ÇİZELGESİ</div>
@@ -1909,7 +2292,7 @@ class SubstitutionService:
     <div class="meta-box">
         <strong>Tarih / Gün:</strong> {date_str} ({day_name}) &nbsp;|&nbsp;
         <strong>Gelmeyen Öğretmenler ({len(absent_names)}):</strong> {absent_summary} &nbsp;|&nbsp;
-        <strong>Toplam Ders Saati:</strong> {len(assignments)} &nbsp;|&nbsp;
+        <strong>Toplam Ders Saati:</strong> {count_summary} &nbsp;|&nbsp;
         <strong>Düzenleme Tarihi:</strong> {today_date}
     </div>
     <table>
@@ -1924,17 +2307,27 @@ class SubstitutionService:
     </table>
     <div style="font-size:10px; font-style:italic; color:#64748b; line-height:1.4;">
         * Nöbetçi öğretmenler boş ders saatlerinde yukarıda belirtilen sınıflara nezaret etmekle yükümlüdür. (MEB Yönetmeliği Md. 44)<br/>
-        * Gelmeyen öğretmenle aynı branşta olup derse giren nöbetçi öğretmenlere ilgili mevzuat uyarınca ek ders tahakkuk ettirilir.
+        * Gelmeyen (raporlu/izinli/sevkli) öğretmenle aynı branşta olup derse giren nöbetçi öğretmenlere ilgili mevzuat uyarınca ek ders tahakkuk ettirilir. Görevli-izinli (Md. 16) öğretmenlerin yerine yapılan görevlendirmelerde ek ders yazılmaz.
     </div>
     <div class="signature-block">
         <div>{today_date}</div><br/><br/>
         <div style="font-weight:bold;">{school.principal_name}</div>
         <div>Okul Müdürü</div>
     </div>
+    <!--COPY_SCRIPT-->
 </body>
 </html>
 """
-        from logic.export_service import resolve_writable_output_path
+        from logic.export_service import (
+            HTML_COPY_SCRIPT_HTML,
+            HTML_COPY_TOOLBAR_HTML,
+            resolve_writable_output_path,
+        )
+        html_content = (
+            html_content
+            .replace("<!--COPY_TOOLBAR-->", HTML_COPY_TOOLBAR_HTML)
+            .replace("<!--COPY_SCRIPT-->", HTML_COPY_SCRIPT_HTML)
+        )
         output_path = str(resolve_writable_output_path(Path(output_path)))
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(html_content)
@@ -1951,6 +2344,10 @@ def get_monthly_ek_ders_summary(db: Database, month_str: str) -> Dict[str, Any]:
     teachers_list = db.get_teachers(active_only=False)
     teachers_map = {t.id: t for t in teachers_list}
     subs = db.get_substitutions(month_str=month_str)
+    att_status_map = {
+        (r.date_str, r.teacher_id): r.status
+        for r in db.get_attendance_records(month_str=month_str)
+    }
 
     teacher_stats: Dict[str, Dict[str, Any]] = {}
     total_hours = 0
@@ -1967,15 +2364,18 @@ def get_monthly_ek_ders_summary(db: Database, month_str: str) -> Dict[str, Any]:
         duty_name = duty_t.name if duty_t else "Bilinmeyen Öğretmen"
         duty_branch = duty_t.branch if duty_t else ""
 
-        is_branch_match = is_same_branch(duty_branch, absent_t.branch) if (duty_t and absent_t) else False
-        is_ek = bool(s.is_ek_ders or is_branch_match)
+        absent_status = att_status_map.get((s.date_str, s.absent_teacher_id))
+        is_ek, reason = is_substitution_ek_ders_eligible(
+            s.is_ek_ders,
+            duty_branch,
+            absent_t.branch if absent_t else "",
+            absent_status
+        )
 
         if is_ek:
             total_ek_ders_hours += 1
-            reason = "Branş Uyumu (+1)" if is_branch_match else "İdare Görevlendirmesi (+1)"
         else:
             total_supervision_hours += 1
-            reason = "Nöbet Nezareti (Ücretsiz)"
 
         t_id = s.duty_teacher_id
         if t_id not in teacher_stats:
@@ -2039,6 +2439,10 @@ def get_teacher_substitutions_summary(db: Database, teacher_id: str, month_str: 
     duty_t = teachers_map.get(teacher_id)
 
     subs = db.get_substitutions(month_str=month_str, duty_teacher_id=teacher_id)
+    att_status_map = {
+        (r.date_str, r.teacher_id): r.status
+        for r in db.get_attendance_records(month_str=month_str)
+    }
 
     total_substitutions = 0
     ek_ders_hours = 0
@@ -2048,15 +2452,18 @@ def get_teacher_substitutions_summary(db: Database, teacher_id: str, month_str: 
     for s in subs:
         total_substitutions += 1
         absent_t = teachers_map.get(s.absent_teacher_id) if s.absent_teacher_id else None
-        is_branch_match = is_same_branch(duty_t.branch if duty_t else "", absent_t.branch if absent_t else "")
-        is_ek = bool(s.is_ek_ders or is_branch_match)
+        absent_status = att_status_map.get((s.date_str, s.absent_teacher_id))
+        is_ek, reason = is_substitution_ek_ders_eligible(
+            s.is_ek_ders,
+            duty_t.branch if duty_t else "",
+            absent_t.branch if absent_t else "",
+            absent_status
+        )
 
         if is_ek:
             ek_ders_hours += 1
-            reason = "Branş Uyumu (+1)" if is_branch_match else "İdare Görevlendirmesi (+1)"
         else:
             supervision_hours += 1
-            reason = "Nöbet Nezareti (Ücretsiz)"
 
         details.append({
             "id": s.id,

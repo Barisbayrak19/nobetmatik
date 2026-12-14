@@ -2,7 +2,8 @@
 Nöbet Listesini Manuel Kaydırma, Rotasyon ve Hafta Aktarma Ekranı
 """
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
+from ui import dialogs as messagebox
 import datetime
 from typing import Callable, Optional
 from core.database import Database

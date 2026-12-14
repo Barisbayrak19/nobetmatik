@@ -258,6 +258,85 @@ class TestMonthlySchedule(unittest.TestCase):
         self.assertEqual(len(doc), 1)
         doc.close()
 
+    def test_base_week_2_preserves_week_1_and_exports_from_week_2(self):
+        """2. hafta baz alındığında 1. haftanın korunmasını ve tüm çıktıların 2. haftadan (4 hafta) üretilmesini test eder."""
+        weeks = get_month_weeks(2026, 12)
+        self.assertEqual(len(weeks), 5)
+        w1_str = weeks[0].isoformat()  # 2026-11-30
+        w2_str = weeks[1].isoformat()  # 2026-12-07
+        day_pzt = self.days[0].id
+
+        # 1. hafta ataması (korunmalı)
+        self.db.save_assignment(Assignment(week_start=w1_str, day_id=day_pzt, location_id=self.loc1.id, slot_index=0, teacher_id=self.t3.id))
+        self.db.save_assignment(Assignment(week_start=w1_str, day_id=day_pzt, location_id=self.loc2.id, slot_index=0, teacher_id=self.t1.id))
+        self.db.save_assignment(Assignment(week_start=w1_str, day_id=day_pzt, location_id=self.loc3.id, slot_index=0, teacher_id=self.t2.id))
+
+        # 2. hafta ataması (baz alınacak; t3 loc3'te sabit)
+        self.db.save_assignment(Assignment(week_start=w2_str, day_id=day_pzt, location_id=self.loc1.id, slot_index=0, teacher_id=self.t1.id))
+        self.db.save_assignment(Assignment(week_start=w2_str, day_id=day_pzt, location_id=self.loc2.id, slot_index=0, teacher_id=self.t2.id))
+        self.db.save_assignment(Assignment(week_start=w2_str, day_id=day_pzt, location_id=self.loc3.id, slot_index=0, teacher_id=self.t3.id, fixed=True))
+
+        ok, count, _ = self.duty_service.populate_month_with_rotation(
+            year=2026,
+            month=12,
+            base_week=w2_str,
+            preserve_fixed=True,
+            overwrite=True
+        )
+        self.assertTrue(ok)
+        self.assertEqual(count, 3, "2. haftadan sonraki 3 hafta (3., 4., 5.) güncellenmelidir.")
+
+        # 1. hafta kesinlikle değişmemiş olmalı
+        w1_map = {a.location_id: a.teacher_id for a in self.db.get_assignments_for_week(w1_str) if a.day_id == day_pzt}
+        self.assertEqual(w1_map[self.loc1.id], self.t3.id)
+        self.assertEqual(w1_map[self.loc2.id], self.t1.id)
+        self.assertEqual(w1_map[self.loc3.id], self.t2.id)
+
+        # 3., 4., 5. haftalar 2. haftadan ileri rotasyon almış olmalı ve t3 loc3'te sabit kalmalı
+        w3_map = {a.location_id: a.teacher_id for a in self.db.get_assignments_for_week(weeks[2].isoformat()) if a.day_id == day_pzt}
+        self.assertEqual(w3_map[self.loc1.id], self.t2.id)
+        self.assertEqual(w3_map[self.loc2.id], self.t1.id)
+        self.assertEqual(w3_map[self.loc3.id], self.t3.id)
+
+        w4_map = {a.location_id: a.teacher_id for a in self.db.get_assignments_for_week(weeks[3].isoformat()) if a.day_id == day_pzt}
+        self.assertEqual(w4_map[self.loc1.id], self.t1.id)
+        self.assertEqual(w4_map[self.loc2.id], self.t2.id)
+        self.assertEqual(w4_map[self.loc3.id], self.t3.id)
+
+        w5_map = {a.location_id: a.teacher_id for a in self.db.get_assignments_for_week(weeks[4].isoformat()) if a.day_id == day_pzt}
+        self.assertEqual(w5_map[self.loc3.id], self.t3.id)
+
+        # Kompakt PDF çıktısı (start_week=w2_str -> 4 hafta, 30.11 yok)
+        compact_pdf = Path(self.temp_dir) / "dec_compact_from_w2.pdf"
+        self.export_service.export_compact_monthly_duty_schedule_pdf(2026, 12, compact_pdf, start_week=w2_str)
+        doc_comp = pymupdf.open(str(compact_pdf))
+        self.assertEqual(len(doc_comp), 1)
+        comp_text = doc_comp[0].get_text("text")
+        doc_comp.close()
+        self.assertIn("07.12.2026", comp_text)
+        self.assertIn("14.12.2026", comp_text)
+        self.assertIn("21.12.2026", comp_text)
+        self.assertIn("28.12.2026", comp_text)
+        self.assertNotIn("30.11.2026", comp_text)
+
+        # Kitapçık PDF çıktısı (start_week=w2_str -> 4 sayfa, 30.11 yok)
+        booklet_pdf = Path(self.temp_dir) / "dec_booklet_from_w2.pdf"
+        self.export_service.export_monthly_duty_schedule_pdf(2026, 12, booklet_pdf, start_week=w2_str)
+        doc_book = pymupdf.open(str(booklet_pdf))
+        self.assertEqual(len(doc_book), 4)
+        book_p1 = doc_book[0].get_text("text")
+        doc_book.close()
+        self.assertIn("07.12.2026", book_p1)
+        self.assertNotIn("30.11.2026", book_p1)
+
+        # Excel çıktısı (start_week=w2_str -> 1 Genel + 4 Haftalık Sayfa = 5 sayfa)
+        xlsx_path = Path(self.temp_dir) / "dec_excel_from_w2.xlsx"
+        self.export_service.export_monthly_duty_schedule_excel(2026, 12, xlsx_path, start_week=w2_str)
+        wb = openpyxl.load_workbook(str(xlsx_path))
+        self.assertEqual(len(wb.sheetnames), 5)
+        self.assertIn("1. Hafta (07.12)", wb.sheetnames)
+        self.assertFalse(any("30.11" in s for s in wb.sheetnames))
+
 
 if __name__ == "__main__":
     unittest.main()

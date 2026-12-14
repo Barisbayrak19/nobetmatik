@@ -4,6 +4,26 @@ Bu dosya, NöbetMatik projesinde yapılan tüm yenilikleri, geliştirmeleri ve h
 
 ---
 
+## 🚀 [v2.4.0] - 2026-12-14
+
+### 🎨 Modern Arayüz, Tam Koyu Tema (Dark Mode) & Lucide İkon Sistemi
+- **🖼️ Özel Lucide Vektör İkon Motoru (`ui/icons.py`):** Arayüzdeki temel/navigasyon/uyarı ikonları `Pillow` tabanlı 4x supersampled monokrom vektör ikonlara dönüştürüldü (`lru_cache` + `weakref` bellek yönetimi ile).
+- **🌓 Tam Koyu Tema (Dark Mode) Yayılımı:** Tema seçimi artık yalnızca sol menü ve çizelgeyi değil; Raporlar, İkame, Öğretmenler, Nöbet Yerleri, Ayarlar ve tüm açılan modal pencereleri kayıpsız koyu/açık tema arasında dönüştürür (`apply_theme_to_widget_tree`).
+- **📐 Daraltılabilir Sol Menü (`220px <-> 58px`) & Kompakt Ekran Desteği:** Küçük/kompakt ekranlarda orta navigasyon alanı otomatik kaydırılabilir (`CTkScrollbar`) hâle getirildi, tek tıkla araç ipuçlu dar ikon moduna geçiş ve veritabanında kalıcı hatırlama eklendi; dar pencerelerde `Son kayıt` alt bilgisinin kesilmesi önlendi.
+- **↩️ Geri Al Aksiyonlu Toast & Excel'e Kopyalama:** Çizelgede yapılan değişikliklerde `Geri Al` düğmeli Toast bildirimi ve HTML çıktılarında yazdırmada gizlenen tek tıkla **"Tabloyu Kopyala (Excel)"** aracı eklendi.
+
+### 💬 Modern Uyarı, Onay Pencereleri & Bildirim Merkezi (`ui/dialogs.py`)
+- **🪟 Özel `ModernMessageDialog`:** 24 ekrandaki tüm klasik Windows uyarı kutuları semantik ikon rozetli, Açık/Koyu tema uyumlu, uzun mesajlarda kaydırılabilir ve açılır **"Teknik detayları göster / Kopyala"** panelli modern pencerelere dönüştürüldü.
+- **🛡️ Yıkıcı İşlem Koruması (`danger=True`):** Silme/sıfırlama onaylarında kırmızı aksiyon düğmesi, net Türkçe eylem etiketleri ve `Enter` tuşunda güvenli **"Vazgeç"** varsayılanı getirildi.
+- **🔔 Kesintisiz Toast Bildirimleri:** Pasif *"Kaydedildi"*, *"Panoya kopyalandı"*, *"PDF/HTML kaydedildi"* onayları artık ekranı kilitlemeden sağ alt köşede kaybolan modern Toast bildirimleri olarak gösterilir.
+
+### 🔄 Çift Yönlü Ağ Eşitleme, Aylık Rotasyon & İkili Görevlendirme İyileştirmeleri
+- **🌐 Çift Yönlü Yerel Ağ (LAN) Senkronizasyonu:** Birden fazla müdür yardımcısının yaptığı nöbet ve çizelge değişikliklerinin karşılıklı eşitlenmesi güçlendirildi.
+- **🗓️ Aylık Rotasyon & Tarih Düzenleme:** Seçilen baz haftadan sonraki haftalara sabit nöbetçileri koruyarak yer rotasyonu uygulanması, uzun gün adları ve çıktı ekranında düzenlenebilir onay tarihi eklendi.
+- **⚖️ MEB Md. 16 Ek Ders & İkili Görevlendirme Çıktıları:** Görevli-izinli öğretmenlerin yerine yapılan görevlendirmelerde ek ders yazılmaması, aynı derse iki nöbetçi atandığında PDF/HTML/Günlük Defter çıktılarında her iki öğretmenin de görünmesi ve PDF kutu (`☐`) karakter sorununun giderilmesi sağlandı.
+
+---
+
 ## 🚀 [v2.3.1] - 2026-11-30
 
 ### ⚡ Performans & Kullanıcı Deneyimi İyileştirmeleri

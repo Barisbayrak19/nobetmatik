@@ -18,6 +18,59 @@ _OPENPYXL_LOADED = False
 _DOCX_LOADED = False
 _REPORTLAB_LOADED = False
 
+HTML_COPY_TOOLBAR_HTML = """
+    <div class="no-print" style="margin-bottom: 12px; display: flex; gap: 8px; flex-wrap: wrap;">
+        <button onclick="window.print()" style="padding: 8px 16px; background:#2563eb; color:#fff; border:none; border-radius:4px; cursor:pointer; font-weight:bold;">
+            🖨️ Sayfayı Yazdır
+        </button>
+        <button onclick="copyTableToClipboard(this)" style="padding: 8px 16px; background:#f8fafc; color:#0f172a; border:1px solid #cbd5e1; border-radius:4px; cursor:pointer; font-weight:bold;">
+            📋 Tabloyu Kopyala (Excel)
+        </button>
+    </div>
+"""
+
+HTML_COPY_SCRIPT_HTML = """
+    <script>
+        function copyTableToClipboard(btn) {
+            var tbl = document.querySelector("table");
+            if (!tbl) return;
+            var lines = [];
+            var rows = tbl.querySelectorAll("tr");
+            for (var i = 0; i < rows.length; i++) {
+                var cells = rows[i].querySelectorAll("th, td");
+                var vals = [];
+                for (var j = 0; j < cells.length; j++) {
+                    vals.push((cells[j].innerText || "").replace(/\\r?\\n+/g, " / ").trim());
+                }
+                lines.push(vals.join("\\t"));
+            }
+            var tsv = lines.join("\\n");
+            var done = function() {
+                if (!btn) return;
+                var orig = btn.innerText;
+                btn.innerText = "✓ Kopyalandı!";
+                setTimeout(function() { btn.innerText = orig; }, 2000);
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(tsv).then(done).catch(function() { fallbackCopy(tsv, done); });
+            } else {
+                fallbackCopy(tsv, done);
+            }
+        }
+        function fallbackCopy(txt, cb) {
+            var ta = document.createElement("textarea");
+            ta.value = txt;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand("copy"); } catch (e) {}
+            document.body.removeChild(ta);
+            if (cb) cb();
+        }
+    </script>
+"""
+
 
 def resolve_writable_output_path(output_path: Path) -> Path:
     """
@@ -108,6 +161,7 @@ def _ensure_reportlab():
         Table as _Table,
         TableStyle as _TableStyle,
         PageBreak as _PageBreak,
+        HRFlowable as _HRFlowable,
     )
     from reportlab.lib.styles import getSampleStyleSheet as _getSampleStyleSheet, ParagraphStyle as _ParagraphStyle
     from reportlab.pdfbase import pdfmetrics as _pdfmetrics
@@ -122,6 +176,7 @@ def _ensure_reportlab():
     g["Table"] = _Table
     g["TableStyle"] = _TableStyle
     g["PageBreak"] = _PageBreak
+    g["HRFlowable"] = _HRFlowable
     g["getSampleStyleSheet"] = _getSampleStyleSheet
     g["ParagraphStyle"] = _ParagraphStyle
     g["pdfmetrics"] = _pdfmetrics
@@ -542,9 +597,10 @@ class ExportService:
         elements.append(Spacer(1, 4))
         elements.append(Paragraph(f"HAFTALIK NÖBET ÇİZELGESİ ({school.academic_year})", subtitle_style))
         elements.append(Spacer(1, 2))
-        # En üste tarih aralığı
+        # En üste tarih aralığı ve ince ayırıcı
         elements.append(Paragraph(f"Tarih Aralığı: {date_range_str}", date_style))
-        elements.append(Spacer(1, 6))
+        elements.append(Spacer(1, 4))
+        elements.append(HRFlowable(width="100%", thickness=0.75, color=colors.HexColor("#CBD5E1"), spaceAfter=6))
 
         # Tablo
         table_data = []
@@ -566,15 +622,20 @@ class ExportService:
         col_w = 780 / (len(locations) + 1)
         col_widths = [col_w] * (len(locations) + 1)
         pdf_table = Table(table_data, colWidths=col_widths, repeatRows=1)
-        pdf_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#EAECEE")),
+        tbl_styles = [
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#E2E8F0")),
+            ('BACKGROUND', (0, 1), (0, -1), colors.HexColor("#F1F5F9")),
             ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
             ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('INNERGRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#7F8C8D")),
-            ('BOX', (0, 0), (-1, -1), 1, colors.HexColor("#2C3E50")),
-            ('TOPPADDING', (0, 0), (-1, -1), 4),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ]))
+            ('INNERGRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#94A3B8")),
+            ('BOX', (0, 0), (-1, -1), 1, colors.HexColor("#334155")),
+            ('TOPPADDING', (0, 0), (-1, -1), 5),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+        ]
+        for r_idx in range(1, len(table_data)):
+            if r_idx % 2 == 0:
+                tbl_styles.append(('BACKGROUND', (1, r_idx), (-1, r_idx), colors.HexColor("#F8FAFC")))
+        pdf_table.setStyle(TableStyle(tbl_styles))
         elements.append(pdf_table)
         elements.append(Spacer(1, 6))
 
@@ -688,12 +749,14 @@ class ExportService:
             margin-bottom: 4px;
         }}
         @media print {{
+            .no-print {{ display: none; }}
             body {{ margin: 0; }}
             @page {{ size: landscape; margin: 10mm; }}
         }}
     </style>
 </head>
 <body>
+{HTML_COPY_TOOLBAR_HTML}
     <div class="header">
         <h3>T.C.</h3>
         <h3>{school.district.upper()} KAYMAKAMLIĞI</h3>
@@ -726,6 +789,7 @@ class ExportService:
         <div>{school.principal_name}</div>
         <div>Müdür</div>
     </div>
+{HTML_COPY_SCRIPT_HTML}
 </body>
 </html>
 """
@@ -790,7 +854,7 @@ class ExportService:
         if not subs:
             return {"has_sub": False, "ek_ders_hours": 0, "supervision_hours": 0, "duty_names": [], "text": "-"}
 
-        from logic.substitution_service import is_same_branch
+        from logic.substitution_service import is_substitution_ek_ders_eligible
         ek_ders_h = 0
         sup_h = 0
         duty_names = []
@@ -804,8 +868,13 @@ class ExportService:
             if d_name not in duty_names:
                 duty_names.append(d_name)
 
-            is_branch_match = is_same_branch(duty_t.branch, absent_t.branch) if (duty_t and absent_t) else False
-            if s.is_ek_ders or is_branch_match:
+            is_ek, _ = is_substitution_ek_ders_eligible(
+                s.is_ek_ders,
+                duty_t.branch if duty_t else "",
+                absent_t.branch if absent_t else "",
+                record.status
+            )
+            if is_ek:
                 ek_ders_h += 1
             else:
                 sup_h += 1
@@ -2149,7 +2218,7 @@ class ExportService:
 
         for idx, st in enumerate(summary["teachers"], start=1):
             is_eligible = st["ek_ders_hours"] > 0
-            ek_text = f"<b>{st['ek_ders_hours']} Saat ⭐</b>" if is_eligible else "0"
+            ek_text = f"<b>{st['ek_ders_hours']} Saat</b>" if is_eligible else "0"
             mevzuat = "MEB Yön. Md. 44 (Aynı Branş / Ek Ders)" if is_eligible else "Nöbet Gözetim Görevi"
 
             table_data.append([
@@ -2431,21 +2500,60 @@ class ExportService:
             story.append(Spacer(1, 2))
 
             if att_records or subs:
+                from logic.substitution_service import is_substitution_ek_ders_eligible, is_official_duty_status
+                att_status_map = {r.teacher_id: r.status for r in att_records}
                 sub_headers = ["Ders", "Gelmeyen Öğretmen", "Sınıf", "Ders Kodu", "İkame Görevlendirilen Nöbetçi", "Ek Ders / Durum"]
                 sub_table_data = [[Paragraph(h, tbl_hdr_style) for h in sub_headers]]
+                grouped_subs = {}
                 for sub in subs:
-                    absent_t = teachers_all.get(sub.absent_teacher_id)
-                    duty_t = teachers_all.get(sub.duty_teacher_id) if sub.duty_teacher_id else None
+                    key = (sub.period, sub.absent_teacher_id or "")
+                    grouped_subs.setdefault(key, []).append(sub)
+                sorted_keys = sorted(
+                    grouped_subs.keys(),
+                    key=lambda k: (k[0], teachers_all[k[1]].name if k[1] in teachers_all else "", k[1])
+                )
+                for key in sorted_keys:
+                    group = grouped_subs[key]
+                    first_sub = group[0]
+                    absent_t = teachers_all.get(first_sub.absent_teacher_id)
                     abs_name = absent_t.name if absent_t else "-"
-                    duty_name = duty_t.name if duty_t else "— Boş / Atanmadı —"
-                    ek_text = "⭐ Ek Ders" if sub.is_ek_ders else "Nöbet Görevi"
+                    abs_status = att_status_map.get(first_sub.absent_teacher_id)
+
+                    valid_group = [s for s in group if s.duty_teacher_id]
+                    if valid_group:
+                        is_multi = len(valid_group) > 1
+                        duty_lines = []
+                        status_lines = []
+                        for sub in valid_group:
+                            duty_t = teachers_all.get(sub.duty_teacher_id)
+                            duty_name = duty_t.name if duty_t else "-"
+                            is_ek, _ = is_substitution_ek_ders_eligible(
+                                sub.is_ek_ders,
+                                duty_t.branch if duty_t else "",
+                                absent_t.branch if absent_t else "",
+                                abs_status
+                            )
+                            if is_ek:
+                                ek_line = "Ek Ders (Branş)"
+                            elif is_official_duty_status(abs_status):
+                                ek_line = "Görevli Yerine (Ücretsiz)"
+                            else:
+                                ek_line = "Nöbet Görevi"
+                            duty_lines.append(f"• <b>{duty_name}</b>" if is_multi else f"<b>{duty_name}</b>")
+                            status_lines.append(ek_line)
+                        duty_html = "<br/>".join(duty_lines)
+                        ek_html = "<br/>".join(status_lines)
+                    else:
+                        duty_html = "<b>— Boş / Atanmadı —</b>"
+                        ek_html = "Görevli Yerine (Ücretsiz)" if is_official_duty_status(abs_status) else "Nöbet Görevi"
+
                     sub_table_data.append([
-                        Paragraph(f"{sub.period}. Ders", tbl_cell_center),
+                        Paragraph(f"{first_sub.period}. Ders", tbl_cell_center),
                         Paragraph(f"<b>{abs_name}</b>", tbl_cell_left),
-                        Paragraph(sub.class_name or "-", tbl_cell_center),
-                        Paragraph(sub.subject_code or "-", tbl_cell_center),
-                        Paragraph(f"<b>{duty_name}</b>", tbl_cell_left),
-                        Paragraph(ek_text, tbl_cell_center)
+                        Paragraph(first_sub.class_name or "-", tbl_cell_center),
+                        Paragraph(first_sub.subject_code or "-", tbl_cell_center),
+                        Paragraph(duty_html, tbl_cell_left),
+                        Paragraph(ek_html, tbl_cell_center)
                     ])
                 t_sub = Table(sub_table_data, colWidths=[45, 130, 50, 65, 155, 100])
                 t_sub_style = [
@@ -2837,7 +2945,7 @@ class ExportService:
     # -------------------------------------------------------------
     # AYLIK ROTASYONLU NÖBET ÇİZELGELERİ
     # -------------------------------------------------------------
-    def export_monthly_duty_schedule_pdf(self, year: int, month: int, output_path: Path, approval_date: Optional[str] = None) -> Path:
+    def export_monthly_duty_schedule_pdf(self, year: int, month: int, output_path: Path, approval_date: Optional[str] = None, start_week: Optional[str] = None) -> Path:
         """
         Aylık nöbet çizelgesini çok sayfalı kitapçık PDF olarak üretir (Her hafta 1 tam yatay A4 sayfa).
         """
@@ -2846,6 +2954,11 @@ class ExportService:
         weeks = get_month_weeks(year, month)
         if not weeks:
             raise ValueError(f"{year}-{month} için geçerli çalışma haftası bulunamadı.")
+
+        if start_week:
+            weeks_iso = [w.isoformat() for w in weeks]
+            if start_week in weeks_iso:
+                weeks = weeks[weeks_iso.index(start_week):]
 
         school = self.db.get_school_info()
         days = self.db.get_days()
@@ -2993,7 +3106,7 @@ class ExportService:
         logger.info(f"Aylık Nöbet Kitapçığı PDF çıktısı oluşturuldu: {output_path}")
         return output_path
 
-    def export_compact_monthly_duty_schedule_pdf(self, year: int, month: int, output_path: Path, approval_date: Optional[str] = None) -> Path:
+    def export_compact_monthly_duty_schedule_pdf(self, year: int, month: int, output_path: Path, approval_date: Optional[str] = None, start_week: Optional[str] = None) -> Path:
         """
         Aylık nöbet çizelgesini tek sayfada 4 veya 5 hafta alt alta kompakt formatta üretir.
         """
@@ -3002,6 +3115,11 @@ class ExportService:
         weeks = get_month_weeks(year, month)
         if not weeks:
             raise ValueError(f"{year}-{month} için geçerli çalışma haftası bulunamadı.")
+
+        if start_week:
+            weeks_iso = [w.isoformat() for w in weeks]
+            if start_week in weeks_iso:
+                weeks = weeks[weeks_iso.index(start_week):]
 
         school = self.db.get_school_info()
         days = self.db.get_days()
@@ -3107,7 +3225,7 @@ class ExportService:
         logger.info(f"Kompakt Aylık Nöbet Çizelgesi PDF çıktısı oluşturuldu: {output_path}")
         return output_path
 
-    def export_monthly_duty_schedule_excel(self, year: int, month: int, output_path: Path, approval_date: Optional[str] = None) -> Path:
+    def export_monthly_duty_schedule_excel(self, year: int, month: int, output_path: Path, approval_date: Optional[str] = None, start_week: Optional[str] = None) -> Path:
         """
         Aylık nöbet çizelgesini Excel (.xlsx) formatında üretir.
         Genel sayfada tüm haftalar alt alta yer alır, ayrıca her hafta için ayrı çalışma sayfası eklenir.
@@ -3116,6 +3234,11 @@ class ExportService:
         weeks = get_month_weeks(year, month)
         if not weeks:
             raise ValueError(f"{year}-{month} için geçerli çalışma haftası bulunamadı.")
+
+        if start_week:
+            weeks_iso = [w.isoformat() for w in weeks]
+            if start_week in weeks_iso:
+                weeks = weeks[weeks_iso.index(start_week):]
 
         school = self.db.get_school_info()
         days = self.db.get_days()

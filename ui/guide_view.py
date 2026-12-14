@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Optional, Callable, Dict, Any, List
 
 import tkinter as tk
-from tkinter import messagebox
+from ui import dialogs as messagebox
 import customtkinter as ctk
 from PIL import Image
 

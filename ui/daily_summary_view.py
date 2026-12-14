@@ -10,7 +10,8 @@ import os
 import datetime
 from typing import Dict, List, Any, Optional, Callable
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
+from ui import dialogs as messagebox
 import customtkinter as ctk
 
 from core.database import Database

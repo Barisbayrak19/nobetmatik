@@ -10,7 +10,8 @@ import os
 import datetime
 import webbrowser
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, filedialog
+from ui import dialogs as messagebox
 import customtkinter as ctk
 from pathlib import Path
 from typing import Dict, List, Optional, Any, Set, Callable
@@ -21,12 +22,18 @@ from core.models import (
     SubstitutionFairnessReport
 )
 from core.database import Database
-from logic.substitution_service import SubstitutionService, PERIOD_TIMES, is_same_branch
+from logic.substitution_service import (
+    SubstitutionService, PERIOD_TIMES, is_same_branch,
+    is_official_duty_status, is_substitution_ek_ders_eligible
+)
 from core.logger import logger
+import ui.theme as theme
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_SECONDARY, COLOR_SUCCESS,
-    COLOR_BORDER, COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY, fit_window_to_screen
+    COLOR_BORDER, COLOR_TEXT_MAIN, COLOR_TEXT_MUTED, FONT_FAMILY, fit_window_to_screen,
+    to_title_case
 )
+from ui.icons import get_icon
 from ui.whatsapp_dialog import WhatsAppNotifyDialog
 
 class SubstitutionView(ctk.CTkFrame):
@@ -41,7 +48,7 @@ class SubstitutionView(ctk.CTkFrame):
         on_data_changed: Optional[Callable[[], None]] = None,
         on_finish: Optional[Callable[[], None]] = None
     ):
-        super().__init__(parent, fg_color=COLOR_BG)
+        super().__init__(parent, fg_color=theme.tok("canvas_bg"))
         self.db = db
         self.sub_service = SubstitutionService(db)
         self.current_week_start = self.sub_service._ensure_week_start(current_week_start) if current_week_start else None
@@ -81,6 +88,9 @@ class SubstitutionView(ctk.CTkFrame):
         self._build_ui()
         self._load_initial_absent_teachers()
 
+    def _icon(self, name: str, color: str, size: int = 14):
+        return get_icon(name, color=color, size=size, master=self)
+
     def _build_ui(self):
         # Combobox için özel genişletilmiş açılır menü (dropdown) stili
         try:
@@ -89,52 +99,73 @@ class SubstitutionView(ctk.CTkFrame):
         except Exception:
             pass
 
-        # 1. Üst Başlık ve Bilgilendirme
-        top_frame = ctk.CTkFrame(self, fg_color=COLOR_PRIMARY, corner_radius=8)
-        top_frame.pack(fill="x", side="top", padx=16, pady=(10, 4), ipady=6)
-
-        f_inner_top = ctk.CTkFrame(top_frame, fg_color="transparent")
-        f_inner_top.pack(fill="x", padx=20, pady=4)
-
-        lbl_title = ctk.CTkLabel(
-            f_inner_top,
-            text="📋 BOŞ DERS DOLDURMA & ÇOKLU NÖBETÇİ GÖREVLENDİRME ASİSTANI",
-            font=(FONT_FAMILY, 14, "bold"),
-            text_color="#FFFFFF"
-        )
-        lbl_title.pack(anchor="w")
-
-        lbl_desc = ctk.CTkLabel(
-            f_inner_top,
-            text="Birden fazla gelmeyen öğretmenin derslerini çakışmasız ve adil dağıtır. Nöbetçiler doluysa okulun boş öğretmenlerini ve kat nöbetçilerini devreye sokar.",
-            font=(FONT_FAMILY, 11),
-            text_color="#CBD5E1"
-        )
-        lbl_desc.pack(anchor="w", pady=(2, 0))
-
-        # 2. Üst Kontrol Çubuğu (2 Satırlı Düzenli ve Taşmayan Kontroller)
-        control_card = ctk.CTkFrame(
+        # 1. Üst Başlık Şeridi (Kompakt Tek Satır — Tabloya maksimum dikey alan bırakır)
+        self.top_frame = ctk.CTkFrame(
             self,
-            fg_color=COLOR_CARD,
+            fg_color=theme.tok("surface"),
             corner_radius=8,
             border_width=1,
-            border_color=COLOR_BORDER
+            border_color=theme.tok("border"),
+            height=38
         )
-        control_card.pack(fill="x", padx=16, pady=(10, 6))
+        self.top_frame.pack(fill="x", side="top", padx=16, pady=(6, 4))
+        self.top_frame.pack_propagate(False)
+
+        self.top_accent_strip = ctk.CTkFrame(
+            self.top_frame,
+            fg_color=theme.tok("accent"),
+            width=4,
+            height=22,
+            corner_radius=2
+        )
+        self.top_accent_strip.pack(side="left", padx=(8, 0), pady=8)
+
+        f_inner_top = ctk.CTkFrame(self.top_frame, fg_color="transparent")
+        f_inner_top.pack(side="left", fill="x", expand=True, padx=10, pady=4)
+
+        self.lbl_top_title = ctk.CTkLabel(
+            f_inner_top,
+            text="  Boş Ders Doldurma ve Nöbetçi İkame Asistanı",
+            image=self._icon("repeat", color=theme.tok("accent"), size=15),
+            compound="left",
+            font=(FONT_FAMILY, 13, "bold"),
+            text_color=theme.tok("text_primary")
+        )
+        self.lbl_top_title.pack(side="left")
+
+        self.lbl_top_desc = ctk.CTkLabel(
+            f_inner_top,
+            text="•  Gelmeyen öğretmenlerin derslerini nöbetçi ve branşdaş havuzundan çakışmasız dağıtır",
+            font=(FONT_FAMILY, 10),
+            text_color=theme.tok("text_muted")
+        )
+        self.lbl_top_desc.pack(side="left", padx=(10, 0))
+
+        # 2. Üst Kontrol Çubuğu
+        self.control_card = ctk.CTkFrame(
+            self,
+            fg_color=theme.tok("surface"),
+            corner_radius=10,
+            border_width=1,
+            border_color=theme.tok("border")
+        )
+        self.control_card.pack(fill="x", padx=16, pady=(2, 4))
 
         # Satır 1: Tarih, Gün, Gelmeyen Öğretmen Seçimi ve Listeye Ekle Butonu
-        f_row1 = ctk.CTkFrame(control_card, fg_color="transparent")
+        f_row1 = ctk.CTkFrame(self.control_card, fg_color="transparent")
         f_row1.pack(fill="x", padx=14, pady=(8, 4))
 
         # Tarih
-        ctk.CTkLabel(f_row1, text="Tarih:", font=(FONT_FAMILY, 11, "bold"), text_color=COLOR_TEXT_MAIN).pack(side="left", padx=(0, 6))
+        self.lbl_date_cap = ctk.CTkLabel(f_row1, text="Tarih:", font=(FONT_FAMILY, 11, "bold"), text_color=theme.tok("text_primary"))
+        self.lbl_date_cap.pack(side="left", padx=(0, 6))
         ent_date = ctk.CTkEntry(f_row1, textvariable=self.date_var, width=105, font=(FONT_FAMILY, 11), height=30)
         ent_date.pack(side="left", padx=(0, 14))
         ent_date.bind("<FocusOut>", lambda e: self._on_date_changed())
         ent_date.bind("<Return>", lambda e: self._on_date_changed())
 
         # Gün
-        ctk.CTkLabel(f_row1, text="Gün:", font=(FONT_FAMILY, 11, "bold"), text_color=COLOR_TEXT_MAIN).pack(side="left", padx=(0, 6))
+        self.lbl_day_cap = ctk.CTkLabel(f_row1, text="Gün:", font=(FONT_FAMILY, 11, "bold"), text_color=theme.tok("text_primary"))
+        self.lbl_day_cap.pack(side="left", padx=(0, 6))
         day_cb = ttk.Combobox(
             f_row1,
             textvariable=self.day_var,
@@ -150,8 +181,10 @@ class SubstitutionView(ctk.CTkFrame):
         ttk.Separator(f_row1, orient="vertical").pack(side="left", fill="y", padx=8, pady=2)
 
         # Gelmeyen Öğretmen Seç
-        ctk.CTkLabel(f_row1, text="Gelmeyen Öğretmen:", font=(FONT_FAMILY, 11, "bold"), text_color=COLOR_TEXT_MAIN).pack(side="left", padx=(0, 6))
-        teacher_names = sorted([t.name for t in self.teachers])
+        self.lbl_abs_cap = ctk.CTkLabel(f_row1, text="Gelmeyen Öğretmen:", font=(FONT_FAMILY, 11, "bold"), text_color=theme.tok("text_primary"))
+        self.lbl_abs_cap.pack(side="left", padx=(0, 6))
+        self._add_teacher_lookup = {to_title_case(t.name): t for t in self.teachers}
+        teacher_names = sorted(self._add_teacher_lookup.keys())
         cb_values = ["— Öğretmen Seçin —"] + teacher_names
         self.cb_add_teacher = ttk.Combobox(
             f_row1,
@@ -165,7 +198,8 @@ class SubstitutionView(ctk.CTkFrame):
         self.cb_add_teacher.current(0)
 
         # Neden
-        ctk.CTkLabel(f_row1, text="Neden:", font=(FONT_FAMILY, 11, "bold"), text_color=COLOR_TEXT_MAIN).pack(side="left", padx=(0, 6))
+        self.lbl_reason_cap = ctk.CTkLabel(f_row1, text="Neden:", font=(FONT_FAMILY, 11, "bold"), text_color=theme.tok("text_primary"))
+        self.lbl_reason_cap.pack(side="left", padx=(0, 6))
         status_cb = ttk.Combobox(
             f_row1,
             textvariable=self.absence_status_var,
@@ -178,22 +212,25 @@ class SubstitutionView(ctk.CTkFrame):
 
         btn_add = ctk.CTkButton(
             f_row1,
-            text="➕ Listeye Ekle",
+            text="Listeye Ekle",
+            image=self._icon("plus", color="#FFFFFF", size=13),
+            compound="left",
             font=(FONT_FAMILY, 11, "bold"),
-            fg_color=COLOR_PRIMARY,
-            hover_color=COLOR_SECONDARY,
+            fg_color=theme.tok("accent"),
+            hover_color=theme.tok("accent_hover"),
             height=30,
-            corner_radius=6,
+            corner_radius=8,
             command=self._on_add_absent_teacher
         )
         btn_add.pack(side="left")
 
         # Satır 2: Dağıtım Tercihleri ve Bilgilendirme
-        f_row2 = ctk.CTkFrame(control_card, fg_color="transparent")
+        f_row2 = ctk.CTkFrame(self.control_card, fg_color="transparent")
         f_row2.pack(fill="x", padx=14, pady=(2, 8))
 
         # Nöbetçi/Ders
-        ctk.CTkLabel(f_row2, text="Ders Başına Nöbetçi:", font=(FONT_FAMILY, 10, "bold"), text_color=COLOR_TEXT_MAIN).pack(side="left", padx=(0, 6))
+        self.lbl_cnt_cap = ctk.CTkLabel(f_row2, text="Ders Başına Nöbetçi:", font=(FONT_FAMILY, 10, "bold"), text_color=theme.tok("text_primary"))
+        self.lbl_cnt_cap.pack(side="left", padx=(0, 6))
         count_cb = ttk.Combobox(
             f_row2,
             textvariable=self.teachers_per_lesson_var,
@@ -209,41 +246,41 @@ class SubstitutionView(ctk.CTkFrame):
 
         # Branşdaşa Ek Ders Öner Checkbox
         self.allow_branch_peers_var = tk.BooleanVar(value=True)
-        chk_branch = ctk.CTkCheckBox(
+        self.chk_branch = ctk.CTkCheckBox(
             f_row2,
             text="Nöbetçi yetmezse branşdaşa ek ders öner (Gönüllü)",
             variable=self.allow_branch_peers_var,
             font=(FONT_FAMILY, 10, "bold"),
-            text_color=COLOR_TEXT_MAIN,
+            text_color=theme.tok("text_primary"),
             checkbox_width=18,
             checkbox_height=18,
             corner_radius=4
         )
-        chk_branch.pack(side="left", padx=(4, 12))
+        self.chk_branch.pack(side="left", padx=(4, 12))
 
         # Boşta Kalanları Eşli/Tandem İkameye Ata Checkbox
         self.assign_tandem_for_unassigned_var = tk.BooleanVar(value=False)
-        chk_tandem = ctk.CTkCheckBox(
+        self.chk_tandem = ctk.CTkCheckBox(
             f_row2,
-            text="👥 Boşta kalanları eşli/ortak ata",
+            text="Boşta kalanları eşli/ortak ata",
             variable=self.assign_tandem_for_unassigned_var,
             font=(FONT_FAMILY, 10, "bold"),
-            text_color=COLOR_TEXT_MAIN,
+            text_color=theme.tok("text_primary"),
             checkbox_width=18,
             checkbox_height=18,
             corner_radius=4,
             command=self._on_tandem_checkbox_changed
         )
-        chk_tandem.pack(side="left", padx=(4, 12))
+        self.chk_tandem.pack(side="left", padx=(4, 12))
 
         # Açıklama Rozeti
-        lbl_info_badge = ctk.CTkLabel(
+        self.lbl_info_badge = ctk.CTkLabel(
             f_row2,
-            text="💡 Okulda kabul: İlk-son ders aralığı",
+            text="Okulda kabul: İlk-son ders aralığı",
             font=(FONT_FAMILY, 9),
-            text_color=COLOR_TEXT_MUTED
+            text_color=theme.tok("text_muted")
         )
-        lbl_info_badge.pack(side="right")
+        self.lbl_info_badge.pack(side="right")
 
         # 3. Gelmeyen Öğretmenler Çubuğu (Dinamik Rozetler / Tablar)
         self.f_absent_pills = ctk.CTkFrame(self, fg_color="transparent")
@@ -252,9 +289,9 @@ class SubstitutionView(ctk.CTkFrame):
         # 4. O Günün Nöbetçi Öğretmenleri Bilgi Paneli (Kompakt ve Açılır/Kapanır)
         self.duty_banner = ctk.CTkFrame(
             self,
-            fg_color="#EFF6FF",
+            fg_color=theme.tok("accent_soft"),
             border_width=1,
-            border_color="#BFDBFE",
+            border_color=theme.tok("accent_soft_border"),
             corner_radius=8
         )
         self.duty_banner.pack(fill="x", padx=16, pady=(2, 3))
@@ -264,9 +301,9 @@ class SubstitutionView(ctk.CTkFrame):
 
         self.lbl_duty_title = ctk.CTkLabel(
             self.f_duty_header,
-            text="📋 Günün Nöbetçi Öğretmenleri ve Durumu",
+            text="Günün Nöbetçi Öğretmenleri ve Durumu",
             font=(FONT_FAMILY, 10, "bold"),
-            text_color="#1E40AF"
+            text_color=theme.tok("accent_soft_text")
         )
         self.lbl_duty_title.pack(side="left")
 
@@ -275,9 +312,9 @@ class SubstitutionView(ctk.CTkFrame):
             self.f_duty_header,
             text="▲ Detayları Gizle",
             font=(FONT_FAMILY, 9, "bold"),
-            fg_color="#DBEAFE",
-            hover_color="#BFDBFE",
-            text_color="#1E40AF",
+            fg_color=theme.tok("accent_soft_hover"),
+            hover_color=theme.tok("accent_soft_border"),
+            text_color=theme.tok("accent_soft_text"),
             height=22,
             width=110,
             corner_radius=4,
@@ -292,116 +329,142 @@ class SubstitutionView(ctk.CTkFrame):
             self.f_duty_details,
             text="Günün Nöbetçileri yükleniyor...",
             font=(FONT_FAMILY, 9),
-            text_color="#1E40AF",
+            text_color=theme.tok("accent_soft_text"),
             justify="left",
             anchor="w",
             wraplength=1120
         )
         self.lbl_duty_info.pack(fill="x", anchor="w")
 
-        # 4.5. Adaletli İkame Teklif Bannerı (Sadece teklif olduğunda görünür, boşken yer kaplamaz)
+        # 4.5. Adaletli İkame Teklif Bannerı
         self.f_proposal_banner = ctk.CTkFrame(self, fg_color="transparent", height=0)
 
-        # 5. Alt Butonlar Barı (HER ZAMAN GÖRÜNÜR OLMASI İÇİN ÖNCE ALTA SABİTLENİR)
-        bottom_bar = ctk.CTkFrame(
+        # 5. Alt Butonlar Barı (Temiz Renk Hiyerarşisi + Monokrom İkonlar)
+        self.bottom_bar = ctk.CTkFrame(
             self,
-            fg_color=COLOR_CARD,
-            corner_radius=8,
+            fg_color=theme.tok("surface"),
+            corner_radius=10,
             border_width=1,
-            border_color=COLOR_BORDER,
-            height=46
+            border_color=theme.tok("border"),
+            height=48
         )
-        bottom_bar.pack(fill="x", side="bottom", padx=16, pady=(4, 8))
+        self.bottom_bar.pack(fill="x", side="bottom", padx=16, pady=(4, 8))
 
         btn_save = ctk.CTkButton(
-            bottom_bar,
-            text="💾 TÜM GÖREVLENDİRMELERİ KAYDET",
+            self.bottom_bar,
+            text="Tüm Görevlendirmeleri Kaydet",
+            image=self._icon("check", color="#FFFFFF", size=14),
+            compound="left",
             font=(FONT_FAMILY, 11, "bold"),
-            fg_color="#059669",
-            hover_color="#047857",
+            fg_color=theme.tok("success"),
+            hover_color=theme.tok("success_hover"),
+            text_color="#FFFFFF",
             height=34,
-            corner_radius=6,
+            corner_radius=8,
             command=self.save_assignments
         )
-        btn_save.pack(side="left", padx=(10, 8), pady=5)
+        btn_save.pack(side="left", padx=(10, 8), pady=6)
 
         btn_daily_preview = ctk.CTkButton(
-            bottom_bar,
-            text="🖨️ Toplu Önizle & Yazdır",
+            self.bottom_bar,
+            text="Toplu Önizle & Yazdır",
+            image=self._icon("printer", color="#FFFFFF", size=14),
+            compound="left",
             font=(FONT_FAMILY, 10, "bold"),
-            fg_color="#2563EB",
-            hover_color="#1D4ED8",
+            fg_color=theme.tok("accent"),
+            hover_color=theme.tok("accent_hover"),
+            text_color="#FFFFFF",
             height=34,
-            corner_radius=6,
+            corner_radius=8,
             command=self.preview_daily
         )
-        btn_daily_preview.pack(side="left", padx=(0, 6), pady=5)
+        btn_daily_preview.pack(side="left", padx=(0, 6), pady=6)
 
-        btn_single_preview = ctk.CTkButton(
-            bottom_bar,
-            text="📄 Kişisel Fiş Önizle",
+        self.btn_single_preview = ctk.CTkButton(
+            self.bottom_bar,
+            text="Kişisel Fiş Önizle",
+            image=self._icon("file_text", color=theme.tok("text_primary"), size=14),
+            compound="left",
             font=(FONT_FAMILY, 10, "bold"),
-            fg_color="#334155",
-            hover_color="#1E293B",
+            fg_color=theme.tok("surface_subtle"),
+            hover_color=theme.tok("surface_hover"),
+            text_color=theme.tok("text_primary"),
+            border_width=1,
+            border_color=theme.tok("border"),
             height=34,
-            corner_radius=6,
+            corner_radius=8,
             command=self.preview_single
         )
-        btn_single_preview.pack(side="left", padx=(0, 6), pady=5)
+        self.btn_single_preview.pack(side="left", padx=(0, 6), pady=6)
 
-        btn_whatsapp = ctk.CTkButton(
-            bottom_bar,
-            text="📱 WhatsApp",
+        self.btn_whatsapp = ctk.CTkButton(
+            self.bottom_bar,
+            text="WhatsApp",
+            image=self._icon("send", color=theme.tok("success_text"), size=14),
+            compound="left",
             font=(FONT_FAMILY, 10, "bold"),
-            fg_color="#16A34A",
-            hover_color="#15803D",
+            fg_color=theme.tok("success_soft"),
+            hover_color=theme.tok("success_pill_bg"),
+            text_color=theme.tok("success_text"),
+            border_width=1,
+            border_color=theme.tok("success_soft_border"),
             height=34,
-            corner_radius=6,
+            corner_radius=8,
             command=self.open_whatsapp_dialog
         )
-        btn_whatsapp.pack(side="left", padx=(0, 6), pady=5)
+        self.btn_whatsapp.pack(side="left", padx=(0, 6), pady=6)
 
-        btn_fairness = ctk.CTkButton(
-            bottom_bar,
-            text="⚖️ İkame Adalet Karnesi",
+        self.btn_fairness = ctk.CTkButton(
+            self.bottom_bar,
+            text="İkame Adalet Karnesi",
+            image=self._icon("scale", color=theme.tok("text_primary"), size=14),
+            compound="left",
             font=(FONT_FAMILY, 10, "bold"),
-            fg_color="#4F46E5",
-            hover_color="#4338CA",
+            fg_color=theme.tok("surface_subtle"),
+            hover_color=theme.tok("surface_hover"),
+            text_color=theme.tok("text_primary"),
+            border_width=1,
+            border_color=theme.tok("border"),
             height=34,
-            corner_radius=6,
+            corner_radius=8,
             command=self.show_fairness_report
         )
-        btn_fairness.pack(side="left", padx=(0, 6), pady=5)
+        self.btn_fairness.pack(side="left", padx=(0, 6), pady=6)
 
-        btn_close = ctk.CTkButton(
-            bottom_bar,
-            text="⬅ Kapat",
+        self.btn_sub_close = ctk.CTkButton(
+            self.bottom_bar,
+            text="Kapat",
+            image=self._icon("x", color=theme.tok("text_primary"), size=13),
+            compound="left",
             font=(FONT_FAMILY, 10, "bold"),
-            fg_color="#94A3B8",
-            hover_color="#64748B",
+            fg_color=theme.tok("surface_subtle"),
+            hover_color=theme.tok("surface_hover"),
+            text_color=theme.tok("text_primary"),
+            border_width=1,
+            border_color=theme.tok("border"),
             height=34,
-            width=80,
-            corner_radius=6,
+            width=84,
+            corner_radius=8,
             command=self._on_close_clicked
         )
-        btn_close.pack(side="right", padx=(0, 10), pady=5)
+        self.btn_sub_close.pack(side="right", padx=(0, 10), pady=6)
 
-        # 6. Dersler ve İkame Tablosu (CustomTkinter Scrollable Frame - Kalan alanı doldurur)
+        # 6. Dersler ve İkame Tablosu
         self.table_container = ctk.CTkFrame(
             self,
-            fg_color=COLOR_CARD,
-            corner_radius=8,
+            fg_color=theme.tok("surface"),
+            corner_radius=10,
             border_width=1,
-            border_color=COLOR_BORDER
+            border_color=theme.tok("border")
         )
         self.table_container.pack(fill="both", expand=True, padx=16, pady=(2, 4))
 
         # Container Header
         self.lbl_table_header = ctk.CTkLabel(
             self.table_container,
-            text=" 📚 Seçili Gelmeyen Öğretmenin Dersleri ve İkameleri ",
-            font=(FONT_FAMILY, 11, "bold"),
-            text_color=COLOR_TEXT_MAIN
+            text="Seçili Gelmeyen Öğretmenin Dersleri ve İkameleri",
+            font=(FONT_FAMILY, 12, "bold"),
+            text_color=theme.tok("text_primary")
         )
         self.lbl_table_header.pack(anchor="w", padx=14, pady=(8, 4))
 
@@ -434,12 +497,82 @@ class SubstitutionView(ctk.CTkFrame):
         except Exception as e:
             logger.warning(f"SubstitutionView set_date hatası: {e}")
 
+    def apply_theme(self):
+        """Aktif Açık/Koyu temayı İkame paneline ve açık bileşenlere uygular."""
+        c_bg = theme.tok("canvas_bg")
+        surf = theme.tok("surface")
+        sub = theme.tok("surface_subtle")
+        hov = theme.tok("surface_hover")
+        bdr = theme.tok("border")
+        txt = theme.tok("text_primary")
+        muted = theme.tok("text_muted")
+
+        self.configure(fg_color=c_bg)
+        if hasattr(self, "top_frame"):
+            self.top_frame.configure(fg_color=surf, border_color=bdr)
+        if hasattr(self, "top_accent_strip"):
+            self.top_accent_strip.configure(fg_color=theme.tok("accent"))
+        if hasattr(self, "lbl_top_title"):
+            self.lbl_top_title.configure(
+                text_color=txt,
+                image=self._icon("repeat", color=theme.tok("accent"), size=15)
+            )
+        if hasattr(self, "lbl_top_desc"):
+            self.lbl_top_desc.configure(text_color=muted)
+        if hasattr(self, "control_card"):
+            self.control_card.configure(fg_color=surf, border_color=bdr)
+        for lbl_attr in ("lbl_date_cap", "lbl_day_cap", "lbl_abs_cap", "lbl_reason_cap", "lbl_cnt_cap", "lbl_table_header"):
+            if hasattr(self, lbl_attr):
+                getattr(self, lbl_attr).configure(text_color=txt)
+        for chk_attr in ("chk_branch", "chk_tandem"):
+            if hasattr(self, chk_attr):
+                getattr(self, chk_attr).configure(text_color=txt)
+        if hasattr(self, "lbl_info_badge"):
+            self.lbl_info_badge.configure(text_color=muted)
+        if hasattr(self, "duty_banner"):
+            self.duty_banner.configure(fg_color=theme.tok("accent_soft"), border_color=theme.tok("accent_soft_border"))
+        if hasattr(self, "lbl_duty_title"):
+            self.lbl_duty_title.configure(text_color=theme.tok("accent_soft_text"))
+        if hasattr(self, "lbl_duty_info"):
+            self.lbl_duty_info.configure(text_color=theme.tok("accent_soft_text"))
+        if hasattr(self, "btn_toggle_duty"):
+            self.btn_toggle_duty.configure(
+                fg_color=theme.tok("accent_soft_hover"),
+                hover_color=theme.tok("accent_soft_border"),
+                text_color=theme.tok("accent_soft_text")
+            )
+        if hasattr(self, "bottom_bar"):
+            self.bottom_bar.configure(fg_color=surf, border_color=bdr)
+        for btn_attr, ic_name in (("btn_single_preview", "file_text"), ("btn_fairness", "scale"), ("btn_sub_close", "x")):
+            if hasattr(self, btn_attr):
+                getattr(self, btn_attr).configure(
+                    fg_color=sub,
+                    hover_color=hov,
+                    text_color=txt,
+                    border_color=bdr,
+                    image=self._icon(ic_name, color=txt, size=14 if ic_name != "x" else 13)
+                )
+        if hasattr(self, "btn_whatsapp"):
+            s_txt = theme.tok("success_text")
+            self.btn_whatsapp.configure(
+                fg_color=theme.tok("success_soft"),
+                hover_color=theme.tok("success_pill_bg"),
+                text_color=s_txt,
+                border_color=theme.tok("success_soft_border"),
+                image=self._icon("send", color=s_txt, size=14)
+            )
+        if hasattr(self, "table_container"):
+            self.table_container.configure(fg_color=surf, border_color=bdr)
+        self._save_current_rows_to_cache()
+        self._refresh_pills_and_view()
+
     def load_data(self):
         self.teachers = self.db.get_teachers(active_only=True)
         self.all_teachers = self.db.get_teachers(active_only=False)
         self.teacher_map = {t.id: t for t in self.all_teachers}
         self.days = self.db.get_days()
-        teacher_names = sorted([t.name for t in self.teachers])
+        self._add_teacher_lookup = {to_title_case(t.name): t for t in self.teachers}
+        teacher_names = sorted(self._add_teacher_lookup.keys())
         if hasattr(self, "cb_add_teacher"):
             self.cb_add_teacher.configure(values=["— Öğretmen Seçin —"] + teacher_names)
         self._on_date_changed()
@@ -491,13 +624,17 @@ class SubstitutionView(ctk.CTkFrame):
             messagebox.showwarning("Uyarı", "Lütfen bir öğretmen seçin.", parent=self)
             return
 
-        t = next((teach for teach in self.teachers if teach.name == name), None)
+        lookup = getattr(self, "_add_teacher_lookup", {})
+        t = lookup.get(name) or next(
+            (teach for teach in self.teachers if teach.name == name or teach.name.casefold() == name.casefold()),
+            None
+        )
         if not t:
             messagebox.showwarning("Uyarı", "Seçilen öğretmen bulunamadı.", parent=self)
             return
 
         if any(at.id == t.id for at in self.absent_teachers):
-            messagebox.showinfo("Bilgi", f"'{t.name}' zaten gelmeyenler listesinde yer alıyor.", parent=self)
+            messagebox.showinfo("Bilgi", f"'{t.name}' zaten gelmeyenler listesinde yer alıyor.", parent=self, toast=True, toast_type="info")
             self.active_teacher_id = t.id
             self._refresh_pills_and_view()
             return
@@ -514,7 +651,14 @@ class SubstitutionView(ctk.CTkFrame):
         if not t:
             return
 
-        if messagebox.askyesno("Onay", f"'{t.name}' gelmeyenler listesinden çıkarılsın mı?", parent=self):
+        if messagebox.askyesno(
+            "Onay",
+            f"'{t.name}' gelmeyenler listesinden çıkarılsın mı?",
+            parent=self,
+            yes_text="Listeden Çıkar",
+            no_text="Vazgeç",
+            danger=True,
+        ):
             self.absent_teachers = [at for at in self.absent_teachers if at.id != teacher_id]
             self.assignments_cache.pop(teacher_id, None)
             self.teacher_absence_status.pop(teacher_id, None)
@@ -530,18 +674,18 @@ class SubstitutionView(ctk.CTkFrame):
         count = len(self.absent_teachers)
         lbl_lbl = ctk.CTkLabel(
             self.f_absent_pills,
-            text=f"📌 Gelmeyen Öğretmenler ({count}):",
+            text=f"Gelmeyen Öğretmenler ({count}):",
             font=(FONT_FAMILY, 11, "bold"),
-            text_color="#0F172A"
+            text_color=theme.tok("text_primary")
         )
         lbl_lbl.pack(side="left", padx=(0, 8), pady=2)
 
         if not self.absent_teachers:
             lbl_none = ctk.CTkLabel(
                 self.f_absent_pills,
-                text="Henüz gelmeyen öğretmen eklenmedi. Yukarıdan seçip '➕ Listeye Ekle'ye tıklayın.",
+                text="Henüz gelmeyen öğretmen eklenmedi. Yukarıdan seçip 'Listeye Ekle'ye tıklayın.",
                 font=(FONT_FAMILY, 10, "italic"),
-                text_color=COLOR_TEXT_MUTED
+                text_color=theme.tok("text_muted")
             )
             lbl_none.pack(side="left", padx=(0, 8), pady=2)
 
@@ -549,16 +693,18 @@ class SubstitutionView(ctk.CTkFrame):
             is_active = (t.id == self.active_teacher_id)
             status = self.teacher_absence_status.get(t.id, "Raporlu")
 
-            pill_bg = "#2563EB" if is_active else "#E2E8F0"
-            pill_hover = "#1D4ED8" if is_active else "#CBD5E1"
-            text_col = "#FFFFFF" if is_active else "#0F172A"
+            pill_bg = theme.tok("accent") if is_active else theme.tok("pill_neutral_bg")
+            pill_hover = theme.tok("accent_hover") if is_active else theme.tok("pill_neutral_hover")
+            text_col = "#FFFFFF" if is_active else theme.tok("pill_neutral_text")
 
             pill_frame = ctk.CTkFrame(self.f_absent_pills, fg_color=pill_bg, corner_radius=12)
             pill_frame.pack(side="left", padx=4, pady=2)
 
             btn_pill = ctk.CTkButton(
                 pill_frame,
-                text=f"👤 {t.name} ({status})",
+                text=f"{to_title_case(t.name)} ({status})",
+                image=self._icon("user", color=text_col, size=13),
+                compound="left",
                 font=(FONT_FAMILY, 10, "bold" if is_active else "normal"),
                 fg_color="transparent",
                 hover_color=pill_hover,
@@ -566,15 +712,14 @@ class SubstitutionView(ctk.CTkFrame):
                 height=26,
                 command=lambda tid=t.id: self._switch_active_teacher(tid)
             )
-            btn_pill.pack(side="left", padx=(4, 0))
+            btn_pill.pack(side="left", padx=(6, 0))
 
             btn_del = ctk.CTkButton(
                 pill_frame,
-                text="✕",
-                font=(FONT_FAMILY, 10, "bold"),
+                text="",
+                image=self._icon("x", color="#FECACA" if is_active else theme.tok("danger_text"), size=12),
                 fg_color="transparent",
-                hover_color="#FCA5A5",
-                text_color="#FCA5A5" if is_active else "#DC2626",
+                hover_color=theme.tok("danger_soft_hover"),
                 width=22,
                 height=26,
                 command=lambda tid=t.id: self._remove_absent_teacher(tid)
@@ -587,11 +732,14 @@ class SubstitutionView(ctk.CTkFrame):
 
         btn_auto_all = ctk.CTkButton(
             f_actions,
-            text="⚡ TÜM GELMEYENLER İÇİN ADİL DAĞIT",
+            text="Tüm Gelmeyenler İçin Dağıt",
+            image=self._icon("zap", color="#FFFFFF", size=13),
+            compound="left",
             font=(FONT_FAMILY, 11, "bold"),
-            fg_color="#D97706",
+            fg_color=theme.tok("warning"),
             hover_color="#B45309",
-            corner_radius=6,
+            text_color="#FFFFFF",
+            corner_radius=8,
             height=30,
             command=self.auto_match_all_teachers
         )
@@ -599,11 +747,14 @@ class SubstitutionView(ctk.CTkFrame):
 
         btn_auto_single = ctk.CTkButton(
             f_actions,
-            text="⚡ Bu Öğretmen İçin Dağıt",
+            text="Bu Öğretmen İçin Dağıt",
+            image=self._icon("zap", color="#FFFFFF", size=13),
+            compound="left",
             font=(FONT_FAMILY, 10, "bold"),
-            fg_color="#2563EB",
-            hover_color="#1D4ED8",
-            corner_radius=6,
+            fg_color=theme.tok("accent"),
+            hover_color=theme.tok("accent_hover"),
+            text_color="#FFFFFF",
+            corner_radius=8,
             height=30,
             command=self.auto_match_single_teacher
         )
@@ -679,20 +830,21 @@ class SubstitutionView(ctk.CTkFrame):
 
         if hasattr(self, "lbl_duty_title"):
             self.lbl_duty_title.configure(
-                text=f"📋 {day_name.upper()} GÜNÜ NÖBETÇİLERİ: {len(duty_info)} Öğretmen  •  {total_free} Saat Boş Ders  •  ⚡ {total_given} Saat İkame Dağıtıldı"
+                text=f"{day_name} Günü Nöbetçileri: {len(duty_info)} Öğretmen  •  {total_free} Saat Boş Ders  •  {total_given} Saat İkame Dağıtıldı"
             )
 
         items = []
         for d in duty_info:
             t = d["teacher"]
+            t_disp = to_title_case(t.name)
             loc = d["location"].name if d["location"] else "-"
             if t.id in absent_ids:
-                items.append(f"⚠️ {t.name} ({loc}) [GELMEDİ - Muaf]")
+                items.append(f"• {t_disp} ({loc}) [Gelmeyen - Muaf]")
             else:
                 free_str = ", ".join(map(str, d["free_periods"])) if d["free_periods"] else "Dolu"
                 given = assigned_counts[t.id]
-                given_str = f" | ⚡ {given}s ikame ({', '.join(map(str, sorted(assigned_periods_map[t.id])))}.D)" if given > 0 else " | ⚡ İkame yok"
-                items.append(f"• {t.name} ({loc}) ➔ Boş: {free_str}{given_str}")
+                given_str = f" | {given}s ikame ({', '.join(map(str, sorted(assigned_periods_map[t.id])))}.D)" if given > 0 else " | İkame yok"
+                items.append(f"• {t_disp} ({loc}) -> Boş: {free_str}{given_str}")
 
         # İkişerli gruplayarak dikey alanı yarı yarıya tasarruf et
         paired_lines = []
@@ -800,22 +952,22 @@ class SubstitutionView(ctk.CTkFrame):
 
         teacher = self.teacher_map.get(self.active_teacher_id) if self.active_teacher_id else None
         if not teacher:
-            self.lbl_table_header.configure(text=" ◆ Dersler ve İkame Görevlendirme Tablosu ")
+            self.lbl_table_header.configure(text="Dersler ve İkame Görevlendirme Tablosu")
             f_empty = ctk.CTkFrame(self.scroll_content, fg_color="transparent")
             f_empty.pack(expand=True, fill="both", pady=40)
 
             ctk.CTkLabel(
                 f_empty,
-                text="ℹ️ Henüz gelmeyen bir öğretmen seçilmedi.",
+                text="Henüz gelmeyen bir öğretmen seçilmedi.",
                 font=(FONT_FAMILY, 13, "bold"),
-                text_color=COLOR_TEXT_MAIN
+                text_color=theme.tok("text_primary")
             ).pack(pady=(0, 6))
 
             ctk.CTkLabel(
                 f_empty,
-                text="Yukarıdaki 'Gelmeyen Öğretmen' kutusundan gelmeyen öğretmeni seçip '➕ Listeye Ekle' butonuna basınız.\nBirden fazla gelmeyen öğretmen ekleyerek tüm dersleri tek tıkla adil ve çakışmasız dağıtabilirsiniz.",
+                text="Yukarıdaki 'Gelmeyen Öğretmen' kutusundan seçim yapıp 'Listeye Ekle' butonuna basınız.\nBirden fazla öğretmen ekleyerek tüm dersleri tek tıkla adil ve çakışmasız dağıtabilirsiniz.",
                 font=(FONT_FAMILY, 11),
-                text_color=COLOR_TEXT_MUTED,
+                text_color=theme.tok("text_muted"),
                 justify="center"
             ).pack()
 
@@ -823,7 +975,8 @@ class SubstitutionView(ctk.CTkFrame):
             return
 
         status = self.teacher_absence_status.get(teacher.id, "Raporlu")
-        self.lbl_table_header.configure(text=f" ◆ {teacher.name} ({teacher.branch} - {status}) Dersleri ve Görevlendirilen Nöbetçiler ")
+        is_official_duty = is_official_duty_status(status)
+        self.lbl_table_header.configure(text=f"{to_title_case(teacher.name)} ({teacher.branch} - {status}) Dersleri ve Görevlendirilen Nöbetçiler")
 
         day_name = self.day_var.get()
         lessons = self.sub_service.get_teacher_schedule(teacher.id, day_name)
@@ -831,9 +984,9 @@ class SubstitutionView(ctk.CTkFrame):
         if not lessons:
             lbl = ctk.CTkLabel(
                 self.scroll_content,
-                text=f"'{teacher.name}' isimli öğretmenin {day_name} günü ders programı bulunamadı.",
+                text=f"'{to_title_case(teacher.name)}' isimli öğretmenin {day_name} günü ders programı bulunamadı.",
                 font=(FONT_FAMILY, 11),
-                text_color=COLOR_TEXT_MUTED
+                text_color=theme.tok("text_muted")
             )
             lbl.pack(pady=30)
             return
@@ -850,16 +1003,36 @@ class SubstitutionView(ctk.CTkFrame):
         for s in cached_subs:
             existing_map[s.period].append(s)
 
+        # Görevli-İzinli (Madde 16) bilgilendirme şeridi
+        if is_official_duty:
+            info_banner = ctk.CTkFrame(
+                self.scroll_content,
+                fg_color="#FFFBEB",
+                corner_radius=6,
+                border_width=1,
+                border_color="#FCD34D"
+            )
+            info_banner.pack(fill="x", pady=(0, 6), padx=4)
+            ctk.CTkLabel(
+                info_banner,
+                text="ℹ️ Görevli-İzinli (MEB Md. 16): Asıl öğretmen kendi ek dersini almaya devam ettiğinden, yerine giren öğretmen aynı branşta olsa dahi ek ders hak etmez.",
+                font=(FONT_FAMILY, 10, "bold"),
+                text_color="#92400E",
+                anchor="w"
+            ).pack(fill="x", padx=10, pady=6)
+
         # Başlık Satırı
-        h_frame = ctk.CTkFrame(self.scroll_content, fg_color="#1E293B", corner_radius=6)
+        tbl_hdr_bg = theme.tok("table_header_bg")
+        tbl_hdr_txt = theme.tok("table_header_text")
+        h_frame = ctk.CTkFrame(self.scroll_content, fg_color=tbl_hdr_bg, corner_radius=8)
         h_frame.pack(fill="x", pady=(0, 6), padx=4, ipady=6)
 
-        ctk.CTkLabel(h_frame, text="Ders Saati", font=(FONT_FAMILY, 10, "bold"), text_color="#FFF", width=75, anchor="w").pack(side="left", padx=(10, 0))
-        ctk.CTkLabel(h_frame, text="Saat Aralığı", font=(FONT_FAMILY, 10, "bold"), text_color="#FFF", width=100, anchor="w").pack(side="left")
-        ctk.CTkLabel(h_frame, text="Sınıf", font=(FONT_FAMILY, 10, "bold"), text_color="#FFF", width=65, anchor="w").pack(side="left")
-        ctk.CTkLabel(h_frame, text="Ders", font=(FONT_FAMILY, 10, "bold"), text_color="#FFF", width=165, anchor="w").pack(side="left", padx=(0, 8))
-        ctk.CTkLabel(h_frame, text="Durum / Uyarı", font=(FONT_FAMILY, 10, "bold"), text_color="#FFF", width=165, anchor="w").pack(side="right", padx=(0, 10))
-        ctk.CTkLabel(h_frame, text="Görevlendirilen Öğretmen(ler)", font=(FONT_FAMILY, 10, "bold"), text_color="#FFF", anchor="w").pack(side="left", padx=(0, 8))
+        ctk.CTkLabel(h_frame, text="Ders Saati", font=(FONT_FAMILY, 10, "bold"), text_color=tbl_hdr_txt, width=72, anchor="w").pack(side="left", padx=(10, 0))
+        ctk.CTkLabel(h_frame, text="Saat Aralığı", font=(FONT_FAMILY, 10, "bold"), text_color=tbl_hdr_txt, width=95, anchor="w").pack(side="left")
+        ctk.CTkLabel(h_frame, text="Sınıf", font=(FONT_FAMILY, 10, "bold"), text_color=tbl_hdr_txt, width=60, anchor="w").pack(side="left")
+        ctk.CTkLabel(h_frame, text="Ders", font=(FONT_FAMILY, 10, "bold"), text_color=tbl_hdr_txt, width=145, anchor="w").pack(side="left", padx=(0, 8))
+        ctk.CTkLabel(h_frame, text="Durum / Uyarı", font=(FONT_FAMILY, 10, "bold"), text_color=tbl_hdr_txt, width=165, anchor="w").pack(side="right", padx=(6, 10))
+        ctk.CTkLabel(h_frame, text="Görevlendirilen Öğretmen(ler)", font=(FONT_FAMILY, 10, "bold"), text_color=tbl_hdr_txt, anchor="w").pack(side="left", padx=(0, 8))
 
         # Diğer gelmeyen öğretmenlerin atamaları (saat çakışması tespiti için)
         other_subs = []
@@ -887,6 +1060,7 @@ class SubstitutionView(ctk.CTkFrame):
             cb_values = ["— Öğretmen Seçin —"]
             teacher_option_map = {}
             for c in candidates:
+                c_name = to_title_case(c["teacher"].name)
                 if c.get("is_duty"):
                     role_text = "[Nöbetçi]"
                     if c["is_free"]:
@@ -897,41 +1071,56 @@ class SubstitutionView(ctk.CTkFrame):
                             status_text = ld
                         else:
                             status_text = f"[{ld}]"
-                    ek_ders_tag = " ⭐ [Ek Ders]" if c.get("is_branch_match") and c["is_free"] else ""
-                    opt_text = f"{c['teacher'].name} {role_text} {status_text}{ek_ders_tag}"
+                    ek_ders_tag = " [Ek Ders]" if (not is_official_duty and c.get("is_branch_match") and c["is_free"]) else ""
+                    opt_text = f"{c_name} {role_text} {status_text}{ek_ders_tag}"
                 else:
-                    role_text = "⭐ [Branşdaş]"
+                    role_text = "[Branşdaş]"
                     if c["is_free"]:
-                        status_text = "[BOŞ - Ek Ders]"
+                        status_text = "[BOŞ - Ek Ders Yok (Görevli)]" if is_official_duty else "[BOŞ - Ek Ders]"
                     else:
                         ld = c.get('lesson_desc', 'Dolu')
                         if ld.startswith("⚠️") or ld.startswith("⛔") or ld.startswith("🔴") or ld.startswith("⚪"):
                             status_text = ld
                         else:
                             status_text = f"[{ld}]"
-                    opt_text = f"{c['teacher'].name} {role_text} {status_text}"
+                    opt_text = f"{c_name} {role_text} {status_text}"
                 cb_values.append(opt_text)
                 teacher_option_map[opt_text] = c["teacher"]
 
-            row_f = ctk.CTkFrame(self.scroll_content, fg_color="#F8FAFC", corner_radius=6, border_width=1, border_color="#E2E8F0")
+            row_f = ctk.CTkFrame(
+                self.scroll_content,
+                fg_color=theme.tok("surface_subtle"),
+                corner_radius=8,
+                border_width=1,
+                border_color=theme.tok("border_subtle")
+            )
             row_f.pack(fill="x", pady=3, padx=4, ipady=4)
 
-            ctk.CTkLabel(row_f, text=f"{l.period}. Ders", font=(FONT_FAMILY, 10, "bold"), text_color=COLOR_TEXT_MAIN, width=75, anchor="w").pack(side="left", padx=(10, 0))
+            row_txt = theme.tok("text_primary")
+            ctk.CTkLabel(row_f, text=f"{l.period}. Ders", font=(FONT_FAMILY, 10, "bold"), text_color=row_txt, width=72, anchor="w").pack(side="left", padx=(10, 0))
             period_times = self.db.get_period_times() if hasattr(self.db, "get_period_times") else PERIOD_TIMES
             time_str = period_times.get(l.period, "")
-            ctk.CTkLabel(row_f, text=time_str, font=(FONT_FAMILY, 10), text_color=COLOR_TEXT_MAIN, width=100, anchor="w").pack(side="left")
-            ctk.CTkLabel(row_f, text=l.class_name, font=(FONT_FAMILY, 10, "bold"), text_color="#2563EB", width=65, anchor="w").pack(side="left")
-            subj_disp = l.subject_code if len(l.subject_code) <= 22 else l.subject_code[:20] + ".."
-            ctk.CTkLabel(row_f, text=subj_disp, font=(FONT_FAMILY, 10), text_color=COLOR_TEXT_MAIN, width=165, anchor="w").pack(side="left", padx=(0, 8))
+            ctk.CTkLabel(row_f, text=time_str, font=(FONT_FAMILY, 10), text_color=row_txt, width=95, anchor="w").pack(side="left")
+            ctk.CTkLabel(row_f, text=l.class_name, font=(FONT_FAMILY, 10, "bold"), text_color=theme.tok("accent"), width=60, anchor="w").pack(side="left")
+            subj_disp = l.subject_code if len(l.subject_code) <= 20 else l.subject_code[:18] + ".."
+            ctk.CTkLabel(row_f, text=subj_disp, font=(FONT_FAMILY, 10), text_color=row_txt, width=145, anchor="w").pack(side="left", padx=(0, 8))
+
+            # Sağ durum etiketi taşmayı önlemek için container'dan önce paketlenir
+            lbl_status = ctk.CTkLabel(
+                row_f,
+                text="Atama bekleniyor",
+                font=(FONT_FAMILY, 9, "bold"),
+                text_color=theme.tok("text_muted"),
+                width=165,
+                anchor="w"
+            )
+            lbl_status.pack(side="right", padx=(6, 10))
 
             duty_container = ctk.CTkFrame(row_f, fg_color="transparent")
-            duty_container.pack(side="left", fill="x", padx=(0, 8))
+            duty_container.pack(side="left", fill="x", expand=True, padx=(0, 6))
 
             slots_frame = ctk.CTkFrame(duty_container, fg_color="transparent")
-            slots_frame.pack(side="left")
-
-            lbl_status = ctk.CTkLabel(row_f, text="Atama bekleniyor", font=(FONT_FAMILY, 9, "italic"), text_color=COLOR_TEXT_MUTED, width=170, anchor="w")
-            lbl_status.pack(side="right", padx=(0, 10))
+            slots_frame.pack(side="left", fill="x", expand=True)
 
             row_data = {
                 "period": l.period,
@@ -946,17 +1135,21 @@ class SubstitutionView(ctk.CTkFrame):
 
             btn_add = ctk.CTkButton(
                 duty_container,
-                text="➕ Ekle",
+                text="Ekle",
+                image=self._icon("plus", color=row_txt, size=12),
+                compound="left",
                 font=(FONT_FAMILY, 9, "bold"),
-                fg_color="#E2E8F0",
-                hover_color="#CBD5E1",
-                text_color="#0F172A",
-                width=50,
+                fg_color=theme.tok("pill_neutral_bg"),
+                hover_color=theme.tok("pill_neutral_hover"),
+                text_color=row_txt,
+                border_width=1,
+                border_color=theme.tok("border"),
+                width=62,
                 height=26,
-                corner_radius=4,
+                corner_radius=6,
                 command=lambda rd=row_data: self._add_teacher_slot(rd)
             )
-            btn_add.pack(side="left", padx=4)
+            btn_add.pack(side="right", anchor="n", padx=(6, 0), pady=2)
 
             self.period_rows.append(row_data)
 
@@ -983,7 +1176,7 @@ class SubstitutionView(ctk.CTkFrame):
 
     def _add_teacher_slot(self, row_data: Dict[str, Any], teacher_id: Optional[str] = None):
         slot_f = ctk.CTkFrame(row_data["slots_frame"], fg_color="transparent")
-        slot_f.pack(side="left", padx=(0, 4))
+        slot_f.pack(side="top", fill="x", pady=2)
 
         var_choice = tk.StringVar(value=row_data["cb_values"][0])
 
@@ -997,10 +1190,22 @@ class SubstitutionView(ctk.CTkFrame):
             if not found:
                 t_obj = self.teacher_map.get(teacher_id)
                 if t_obj:
-                    opt_text = f"{t_obj.name} [Kat Nöbetçisi Gözetmen]"
+                    opt_text = f"{to_title_case(t_obj.name)} [Kat Nöbetçisi Gözetmen]"
                     row_data["cb_values"].append(opt_text)
                     row_data["opt_map"][opt_text] = t_obj
                     var_choice.set(opt_text)
+
+        btn_del = ctk.CTkButton(
+            slot_f,
+            text="",
+            image=self._icon("x", color=theme.tok("danger_text"), size=12),
+            fg_color=theme.tok("danger_soft"),
+            hover_color=theme.tok("danger_soft_hover"),
+            width=26,
+            height=26,
+            corner_radius=6,
+            command=lambda rd=row_data: None
+        )
 
         cb = ttk.Combobox(
             slot_f,
@@ -1008,28 +1213,16 @@ class SubstitutionView(ctk.CTkFrame):
             values=row_data["cb_values"],
             state="readonly",
             style="SubCandidate.TCombobox",
-            width=48,
+            width=36,
             font=(FONT_FAMILY, 9)
         )
-        cb.pack(side="left", padx=(0, 2), ipady=2)
+        btn_del.pack(side="right", padx=(4, 0))
+        cb.pack(side="left", fill="x", expand=True, ipady=2)
         cb.set(var_choice.get())
 
         slot_item = {"var": var_choice, "cb": cb, "frame": slot_f}
         row_data["slots"].append(slot_item)
-
-        btn_del = ctk.CTkButton(
-            slot_f,
-            text="✕",
-            font=(FONT_FAMILY, 9, "bold"),
-            fg_color="#FEE2E2",
-            hover_color="#FCA5A5",
-            text_color="#DC2626",
-            width=24,
-            height=24,
-            corner_radius=4,
-            command=lambda rd=row_data, si=slot_item: self._remove_teacher_slot(rd, si)
-        )
-        btn_del.pack(side="left")
+        btn_del.configure(command=lambda rd=row_data, si=slot_item: self._remove_teacher_slot(rd, si))
 
         cb.bind("<<ComboboxSelected>>", lambda e, rd=row_data: self._update_row_status(rd))
         self._update_row_status(row_data)
@@ -1056,13 +1249,13 @@ class SubstitutionView(ctk.CTkFrame):
 
         lbl = row_data["status_lbl"]
         if not assigned_teachers:
-            lbl.configure(text="Atama bekleniyor", text_color=COLOR_TEXT_MUTED)
+            lbl.configure(text="Atama bekleniyor", text_color=theme.tok("text_muted"))
         elif has_conflict:
-            lbl.configure(text="⚠️ Kat Nöbetçisi (Gözetmen)", text_color="#D97706")
+            lbl.configure(text="Kat Nöbetçisi (Gözetmen)", text_color=theme.tok("warning_text"))
         elif len(assigned_teachers) == 1:
-            lbl.configure(text="✔ 1 Öğretmen Boşta", text_color="#16A34A")
+            lbl.configure(text="✓ 1 Öğretmen Boşta", text_color=theme.tok("success_text"))
         else:
-            lbl.configure(text=f"✔ {len(assigned_teachers)} Öğretmen (Ortak)", text_color="#2563EB")
+            lbl.configure(text=f"✓ {len(assigned_teachers)} Öğretmen (Ortak)", text_color=theme.tok("accent"))
 
     # --- Otomatik Dağıtım Mekanizmaları ---
     def auto_match_all_teachers(self):
@@ -1092,7 +1285,8 @@ class SubstitutionView(ctk.CTkFrame):
             week_start=self.current_week_start,
             teachers_per_lesson=count_per_lesson,
             allow_branch_peers_ek_ders=allow_branch_peers,
-            assign_tandem_for_unassigned=assign_tandem
+            assign_tandem_for_unassigned=assign_tandem,
+            absent_statuses=dict(self.teacher_absence_status)
         )
 
         for tid, subs in results_by_teacher.items():
@@ -1145,7 +1339,8 @@ class SubstitutionView(ctk.CTkFrame):
             exclude_teacher_ids=[at.id for at in self.absent_teachers],
             active_substitutions=other_subs,
             allow_branch_peers_ek_ders=allow_branch_peers,
-            assign_tandem_for_unassigned=assign_tandem
+            assign_tandem_for_unassigned=assign_tandem,
+            absent_status=self.teacher_absence_status.get(teacher.id, "Raporlu")
         )
 
         self.assignments_cache[teacher.id] = auto_subs
@@ -1178,11 +1373,16 @@ class SubstitutionView(ctk.CTkFrame):
                     assigned_teachers.append(chosen_t)
 
             if assigned_teachers:
+                active_status = self.teacher_absence_status.get(teacher.id, "Raporlu")
+                is_official_duty = is_official_duty_status(active_status)
                 for t in assigned_teachers:
-                    is_ek = is_same_branch(t.branch, teacher.branch)
+                    same_branch = is_same_branch(t.branch, teacher.branch)
+                    is_ek = False if is_official_duty else same_branch
                     note = f"İkame Görevlendirme: {t.name}"
                     if is_ek:
                         note += " (⭐ Ek Ders Hak Eder - Branş Öğretmeni)"
+                    elif is_official_duty and same_branch:
+                        note += " (Görevli-İzinli Yerine - Ek Ders Yok)"
                     sub = SubstitutionAssignment(
                         date_str=date_str,
                         period=row["period"],
@@ -1240,7 +1440,13 @@ class SubstitutionView(ctk.CTkFrame):
 
             busy_periods = sorted(list({s.period for s in t_subs}))
             periods_str = ", ".join(map(str, busy_periods)) + f" ({len(busy_periods)} Saat)" if busy_periods else "Tüm Gün"
-            lessons_str = ", ".join([f"{s.class_name} ({s.subject_code})" for s in t_subs])
+            seen_periods = set()
+            unique_lesson_labels = []
+            for s in sorted(t_subs, key=lambda x: x.period):
+                if s.period not in seen_periods:
+                    seen_periods.add(s.period)
+                    unique_lesson_labels.append(f"{s.class_name} ({s.subject_code})")
+            lessons_str = ", ".join(unique_lesson_labels)
 
             safe_name = teacher.name.replace(" ", "_")
             slip_file = slips_dir / f"Gorevlendirme_{date_str}_{safe_name}.html"
@@ -1253,7 +1459,8 @@ class SubstitutionView(ctk.CTkFrame):
                     date_str=date_str,
                     day_name=self.day_var.get(),
                     absent_teacher=teacher,
-                    assignments=t_subs
+                    assignments=t_subs,
+                    absent_status=status
                 )
                 saved_slip_path = str(Path(saved_html).resolve())
                 try:
@@ -1262,7 +1469,8 @@ class SubstitutionView(ctk.CTkFrame):
                         date_str=date_str,
                         day_name=self.day_var.get(),
                         absent_teacher=teacher,
-                        assignments=t_subs
+                        assignments=t_subs,
+                        absent_status=status
                     )
                     saved_slip_path = str(Path(saved_pdf).resolve())
                 except Exception:
@@ -1280,16 +1488,17 @@ class SubstitutionView(ctk.CTkFrame):
                 periods_missed=periods_str,
                 lessons_missed=lessons_str,
                 slip_path=saved_slip_path,
-                notes=f"Çoklu boş ders ikamesi işlendi ({len(t_subs)} ders)."
+                notes=f"Çoklu boş ders ikamesi işlendi ({len(busy_periods)} ders)."
             )
             self.db.save_attendance_record(att_rec)
 
         self._update_duty_banner()
         self._update_proposal_banner()
 
+        unique_lesson_hours = len({(s.absent_teacher_id, s.period) for s in all_subs if s.absent_teacher_id})
         messagebox.showinfo(
             "Başarılı",
-            f"Toplam {len(self.absent_teachers)} gelmeyen öğretmenin {len(all_subs)} ders saati "
+            f"Toplam {len(self.absent_teachers)} gelmeyen öğretmenin {unique_lesson_hours} ders saati "
             f"görevlendirmesi başarıyla veritabanına ve devam-takip çizelgesine kaydedildi!\n\n"
             f"Fişler 'exports/slips' klasörüne arşivlendi."
         )
@@ -1333,7 +1542,7 @@ class SubstitutionView(ctk.CTkFrame):
         SubstitutionFairnessDialog(self, report=report)
 
     def export_daily_pdf(self):
-        all_subs = self._get_all_in_memory_assignments()
+        all_subs = self._get_all_in_memory_assignments(save_current=True)
         if not all_subs:
             messagebox.showwarning("Uyarı", "Çıktı alınacak görevlendirme bulunamadı.")
             return
@@ -1357,7 +1566,7 @@ class SubstitutionView(ctk.CTkFrame):
                 day_name=day_name,
                 assignments=all_subs
             )
-            messagebox.showinfo("Başarılı", f"Günlük toplu PDF belgesi oluşturuldu:\n{saved_path}")
+            messagebox.showinfo("Başarılı", f"Günlük toplu PDF belgesi oluşturuldu: {os.path.basename(saved_path)}", parent=self, toast=True)
             if os.name == "nt":
                 os.startfile(saved_path)
         except Exception as e:
@@ -1365,7 +1574,7 @@ class SubstitutionView(ctk.CTkFrame):
             messagebox.showerror("Hata", f"PDF belgesi oluşturulamadı:\n{e}")
 
     def export_daily_html(self):
-        all_subs = self._get_all_in_memory_assignments()
+        all_subs = self._get_all_in_memory_assignments(save_current=True)
         if not all_subs:
             messagebox.showwarning("Uyarı", "Çıktı alınacak görevlendirme bulunamadı.")
             return
@@ -1389,7 +1598,7 @@ class SubstitutionView(ctk.CTkFrame):
                 day_name=day_name,
                 assignments=all_subs
             )
-            messagebox.showinfo("Başarılı", f"HTML belgesi oluşturuldu:\n{saved_path}")
+            messagebox.showinfo("Başarılı", f"HTML belgesi oluşturuldu: {os.path.basename(saved_path)}", parent=self, toast=True)
             webbrowser.open(f"file://{os.path.abspath(saved_path)}")
         except Exception as e:
             logger.error(f"Toplu HTML hatası: {e}", exc_info=True)
@@ -1427,7 +1636,7 @@ class SubstitutionView(ctk.CTkFrame):
                 absent_teacher=teacher,
                 assignments=assignments
             )
-            messagebox.showinfo("Başarılı", f"PDF belgesi oluşturuldu:\n{saved_path}")
+            messagebox.showinfo("Başarılı", f"PDF belgesi oluşturuldu: {os.path.basename(saved_path)}", parent=self, toast=True)
             if os.name == "nt":
                 os.startfile(saved_path)
         except Exception as e:
@@ -1466,7 +1675,7 @@ class SubstitutionView(ctk.CTkFrame):
                 absent_teacher=teacher,
                 assignments=assignments
             )
-            messagebox.showinfo("Başarılı", f"HTML belgesi oluşturuldu:\n{saved_path}")
+            messagebox.showinfo("Başarılı", f"HTML belgesi oluşturuldu: {os.path.basename(saved_path)}", parent=self, toast=True)
             webbrowser.open(f"file://{os.path.abspath(saved_path)}")
         except Exception as e:
             logger.error(f"Kişisel HTML hatası: {e}", exc_info=True)
@@ -1477,7 +1686,7 @@ class SubstitutionView(ctk.CTkFrame):
         from ui.preview_dialog import PrintPreviewDialog
         import tempfile
 
-        all_subs = self._get_all_in_memory_assignments()
+        all_subs = self._get_all_in_memory_assignments(save_current=True)
         if not all_subs:
             messagebox.showwarning("Uyarı", "Önizleme ve çıktı için görevlendirilmiş ders bulunamadı.", parent=self)
             return
@@ -1568,7 +1777,7 @@ class SubstitutionView(ctk.CTkFrame):
 
     def open_whatsapp_dialog(self):
         """Atanan ikame ve boş ders görevlerini WhatsApp Bildirim Merkezinde açar."""
-        all_subs = self._get_all_in_memory_assignments()
+        all_subs = self._get_all_in_memory_assignments(save_current=True)
         if not all_subs:
             messagebox.showwarning("Uyarı", "WhatsApp bildirimi göndermek için görevlendirilmiş ders bulunamadı.", parent=self)
             return
@@ -1583,13 +1792,19 @@ class SubstitutionView(ctk.CTkFrame):
             if s.duty_teacher_id:
                 duty_t = self.teacher_map.get(s.duty_teacher_id)
                 abs_t = self.teacher_map.get(s.absent_teacher_id)
+                is_ek, _ = is_substitution_ek_ders_eligible(
+                    s.is_ek_ders,
+                    duty_t.branch if duty_t else "",
+                    abs_t.branch if abs_t else "",
+                    self.teacher_absence_status.get(s.absent_teacher_id)
+                )
                 tasks.append({
                     "period": s.period,
                     "class": s.class_name,
                     "subject": s.subject_code,
                     "duty_teacher": duty_t.name if duty_t else "Öğretmen",
                     "absent_teacher": abs_t.name if abs_t else "",
-                    "is_ek_ders": s.is_ek_ders,
+                    "is_ek_ders": is_ek,
                     "phone": getattr(duty_t, "phone", "") if duty_t else ""
                 })
 

@@ -3,7 +3,8 @@ Nöbet Yerleri Yönetim Paneli (Tek Ana Pencere Uyumlu View & Dialog)
 Nöbet yerlerini ekleme, düzenleme, silme, sıralama ve kapasite yönetimi.
 """
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
+from ui import dialogs as messagebox
 from typing import Callable, Optional, Dict
 from core.models import Location
 from core.database import Database
@@ -332,7 +333,7 @@ class LocationManagementView(ttk.Frame):
     def edit_location(self):
         sel = self.tree.selection()
         if not sel:
-            messagebox.showinfo("Bilgi", "Lütfen düzenlemek için bir nöbet yeri seçiniz.", parent=self)
+            messagebox.showinfo("Bilgi", "Lütfen düzenlemek için bir nöbet yeri seçiniz.", parent=self, toast=True, toast_type="info")
             return
         loc_id = self.tree.item(sel[0], "tags")[0]
         loc = self.db.get_location_by_id(loc_id)
@@ -385,7 +386,14 @@ class LocationManagementView(ttk.Frame):
         if not loc:
             return
 
-        if messagebox.askyesno("Onay", f"'{loc.name}' nöbet yerini silmek istediğinizden emin misiniz?", parent=self):
+        if messagebox.askyesno(
+            "Onay",
+            f"'{loc.name}' nöbet yerini silmek istediğinizden emin misiniz?",
+            parent=self,
+            yes_text="Yeri Sil",
+            no_text="Vazgeç",
+            danger=True,
+        ):
             self.db.delete_location(loc.id)
             if self.current_editing_location and self.current_editing_location.id == loc.id:
                 self.hide_edit_panel()

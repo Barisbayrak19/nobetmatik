@@ -9,7 +9,8 @@ import webbrowser
 from typing import Callable, Optional, List, Dict, Any
 
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, filedialog
+from ui import dialogs as messagebox
 
 from core.models import Teacher, Assignment, AttendanceRecord, TeacherLesson
 from core.database import Database
@@ -745,7 +746,10 @@ class TeacherManagementView(ttk.Frame):
         self.card_ek_super.configure(text=f"Nöbet Nezareti: {res['supervision_hours']} Saat")
 
         for d in res["details"]:
-            status_text = "⭐ Ek Ders Hak Etti" if d["is_ek_ders"] else "Nöbet Nezareti"
+            status_text = (
+                "⭐ Ek Ders Hak Etti" if d["is_ek_ders"]
+                else ("Görevli Yerine (Ücretsiz)" if "Görevli" in d.get("reason", "") else "Nöbet Nezareti")
+            )
             tag = "ek_yes" if d["is_ek_ders"] else "ek_no"
 
             self.tree_ek_ders.insert(
@@ -771,7 +775,7 @@ class TeacherManagementView(ttk.Frame):
 
     def edit_teacher(self):
         if not self.selected_teacher:
-            messagebox.showinfo("Bilgi", "Lütfen düzenlemek için bir öğretmen seçiniz.", parent=self)
+            messagebox.showinfo("Bilgi", "Lütfen düzenlemek için bir öğretmen seçiniz.", parent=self, toast=True, toast_type="info")
             return
         TeacherEditModal(self, self.db, teacher=self.selected_teacher, on_saved=self._on_saved)
 
@@ -796,7 +800,10 @@ class TeacherManagementView(ttk.Frame):
         if messagebox.askyesno(
             "Öğretmen Silme Onayı",
             f"'{t.name}' adlı öğretmeni sistemden silmek istediğinize emin misiniz?\n(Varsa geçmiş atamaları boşa düşecektir)",
-            parent=self
+            parent=self,
+            yes_text="Öğretmeni Sil",
+            no_text="Vazgeç",
+            danger=True,
         ):
             self.db.delete_teacher(t.id)
             self.selected_teacher = None
@@ -806,7 +813,7 @@ class TeacherManagementView(ttk.Frame):
 
     def _send_whatsapp(self):
         if not self.selected_teacher or not getattr(self.selected_teacher, "phone", ""):
-            messagebox.showinfo("Bilgi", "Seçili öğretmenin kayıtlı bir telefon numarası bulunmuyor.", parent=self)
+            messagebox.showinfo("Bilgi", "Seçili öğretmenin kayıtlı bir telefon numarası bulunmuyor.", parent=self, toast=True, toast_type="info")
             return
 
         phone = self.selected_teacher.phone.replace(" ", "").replace("-", "").replace("(", "").replace(")", "")

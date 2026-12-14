@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Optional, Callable, Dict, Any, List
 
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, filedialog
+from ui import dialogs as messagebox
 
 from core.database import Database
 from logic.export_service import ExportService
@@ -384,7 +385,10 @@ class EkDersMonthlySummaryDialog(tk.Toplevel):
             self.detail_tree.delete(item)
 
         for d in st["details"]:
-            status_text = "⭐ Ek Ders Hak Etti" if d["is_ek_ders"] else "Nöbet Nezareti"
+            status_text = (
+                "⭐ Ek Ders Hak Etti" if d["is_ek_ders"]
+                else ("Görevli Yerine (Ücretsiz)" if "Görevli" in d.get("reason", "") else "Nöbet Nezareti")
+            )
             tag = "ek_yes" if d["is_ek_ders"] else "ek_no"
 
             self.detail_tree.insert(
@@ -410,7 +414,7 @@ class EkDersMonthlySummaryDialog(tk.Toplevel):
 
     def _go_to_teacher_profile(self):
         if not self.selected_teacher_id:
-            messagebox.showinfo("Bilgi", "Lütfen profilini incelemek için bir öğretmen seçiniz.", parent=self)
+            messagebox.showinfo("Bilgi", "Lütfen profilini incelemek için bir öğretmen seçiniz.", parent=self, toast=True, toast_type="info")
             return
 
         if self.on_select_teacher:
@@ -433,7 +437,14 @@ class EkDersMonthlySummaryDialog(tk.Toplevel):
 
         try:
             out_p = self.export_service.export_monthly_ek_ders_excel(month_str, Path(path))
-            if messagebox.askyesno("Başarılı", f"Ek ders icmali başarıyla kaydedildi:\n{out_p}\n\nDosyayı şimdi açmak ister misiniz?", parent=self):
+            if messagebox.askyesno(
+                "Başarılı",
+                f"Ek ders icmali başarıyla kaydedildi:\n{out_p}\n\nDosyayı şimdi açmak ister misiniz?",
+                parent=self,
+                yes_text="Dosyayı Aç",
+                no_text="Kapat",
+                icon="check_circle",
+            ):
                 try:
                     os.startfile(str(out_p))
                 except Exception:
@@ -457,7 +468,14 @@ class EkDersMonthlySummaryDialog(tk.Toplevel):
 
         try:
             out_p = self.export_service.export_monthly_ek_ders_pdf(month_str, Path(path))
-            if messagebox.askyesno("Başarılı", f"Resmi MEB ek ders icmali başarıyla oluşturuldu:\n{out_p}\n\nPDF belgesini şimdi açmak ister misiniz?", parent=self):
+            if messagebox.askyesno(
+                "Başarılı",
+                f"Resmi MEB ek ders icmali başarıyla oluşturuldu:\n{out_p}\n\nPDF belgesini şimdi açmak ister misiniz?",
+                parent=self,
+                yes_text="Dosyayı Aç",
+                no_text="Kapat",
+                icon="check_circle",
+            ):
                 try:
                     os.startfile(str(out_p))
                 except Exception:

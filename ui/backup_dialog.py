@@ -2,7 +2,8 @@
 Yedekleme ve Geri Yükleme Yönetim Ekranı (Tek Ana Pencere Uyumlu View & Dialog)
 """
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
+from ui import dialogs as messagebox
 from typing import Callable, Optional
 from pathlib import Path
 import os
@@ -112,7 +113,7 @@ class BackupView(ttk.Frame):
     def create_backup(self):
         try:
             dest = self.backup_service.create_backup()
-            messagebox.showinfo("Başarılı", f"Yedek başarıyla oluşturuldu:\n{dest.name}", parent=self)
+            messagebox.showinfo("Başarılı", f"Yedek başarıyla oluşturuldu: {dest.name}", parent=self, toast=True)
             self.load_backups()
         except Exception as e:
             messagebox.showerror("Hata", f"Yedek alınırken hata oluştu:\n{e}", parent=self)
@@ -120,7 +121,7 @@ class BackupView(ttk.Frame):
     def restore_selected(self):
         sel = self.tree.selection()
         if not sel:
-            messagebox.showinfo("Bilgi", "Lütfen geri yüklemek istediğiniz bir yedek seçiniz.", parent=self)
+            messagebox.showinfo("Bilgi", "Lütfen geri yüklemek istediğiniz bir yedek seçiniz.", parent=self, toast=True, toast_type="info")
             return
 
         backup_path_str = self.tree.item(sel[0], "tags")[0]
@@ -130,7 +131,11 @@ class BackupView(ttk.Frame):
             "Geri Yükleme Onayı",
             f"Seçili yedek: {backup_path.name}\n\n"
             "Mevcut veritabanının üzerine yazılacaktır. Devam etmek istiyor musunuz?",
-            parent=self
+            parent=self,
+            yes_text="Geri Yükle",
+            no_text="Vazgeç",
+            danger=True,
+            icon="alert_triangle",
         ):
             try:
                 self.backup_service.restore_backup(backup_path)
@@ -143,18 +148,25 @@ class BackupView(ttk.Frame):
     def delete_selected(self):
         sel = self.tree.selection()
         if not sel:
-            messagebox.showinfo("Bilgi", "Lütfen silmek istediğiniz yedeği seçiniz.", parent=self)
+            messagebox.showinfo("Bilgi", "Lütfen silmek istediğiniz yedeği seçiniz.", parent=self, toast=True, toast_type="info")
             return
 
         backup_path_str = self.tree.item(sel[0], "tags")[0]
         backup_path = Path(backup_path_str)
 
-        if messagebox.askyesno("Silme Onayı", f"'{backup_path.name}' yedek dosyasını silmek istediğinizden emin misiniz?", parent=self):
+        if messagebox.askyesno(
+            "Silme Onayı",
+            f"'{backup_path.name}' yedek dosyasını silmek istediğinizden emin misiniz?",
+            parent=self,
+            yes_text="Yedeği Sil",
+            no_text="Vazgeç",
+            danger=True,
+        ):
             try:
                 if backup_path.exists():
                     backup_path.unlink()
                 self.load_backups()
-                messagebox.showinfo("Başarılı", "Yedek dosyası silindi.", parent=self)
+                messagebox.showinfo("Başarılı", "Yedek dosyası silindi.", parent=self, toast=True)
             except Exception as e:
                 messagebox.showerror("Hata", f"Silme sırasında hata oluştu: {e}", parent=self)
 

@@ -8,14 +8,15 @@ import os
 import datetime
 import webbrowser
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, filedialog
+from ui import dialogs as messagebox
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
 from core.models import Teacher, AttendanceRecord
 from core.database import Database
 from logic.export_service import ExportService
-from logic.substitution_service import SubstitutionService, is_same_branch
+from logic.substitution_service import SubstitutionService, is_same_branch, is_substitution_ek_ders_eligible
 from core.logger import logger
 from ui.theme import (
     COLOR_BG, COLOR_CARD, COLOR_PRIMARY, COLOR_SECONDARY, COLOR_SUCCESS,
@@ -457,8 +458,13 @@ class AttendanceDialog(tk.Toplevel):
                 if d_name not in duty_names:
                     duty_names.append(d_name)
 
-                is_match = is_same_branch(duty_t.branch, absent_t.branch) if (duty_t and absent_t) else False
-                if s.is_ek_ders or is_match:
+                is_ek, _ = is_substitution_ek_ders_eligible(
+                    s.is_ek_ders,
+                    duty_t.branch if duty_t else "",
+                    absent_t.branch if absent_t else "",
+                    r.status
+                )
+                if is_ek:
                     ek_h += 1
                 else:
                     sup_h += 1
@@ -510,7 +516,7 @@ class AttendanceDialog(tk.Toplevel):
     def open_slip(self):
         rec = self._get_selected_record()
         if not rec:
-            messagebox.showinfo("Bilgi", "Lütfen fişini görüntülemek istediğiniz kaydı tablodan seçin.", parent=self)
+            messagebox.showinfo("Bilgi", "Lütfen fişini görüntülemek istediğiniz kaydı tablodan seçin.", parent=self, toast=True, toast_type="info")
             return
 
         # 1. Kayıtlı fiş yolu var ve dosya mevcut mu?
@@ -567,25 +573,28 @@ class AttendanceDialog(tk.Toplevel):
     def edit_selected_record(self):
         rec = self._get_selected_record()
         if not rec:
-            messagebox.showinfo("Bilgi", "Lütfen düzenlemek için bir kayıt seçin.", parent=self)
+            messagebox.showinfo("Bilgi", "Lütfen düzenlemek için bir kayıt seçin.", parent=self, toast=True, toast_type="info")
             return
         AttendanceRecordEditModal(self, self.db, record=rec, on_saved=self.refresh_data)
 
     def delete_selected_record(self):
         rec = self._get_selected_record()
         if not rec:
-            messagebox.showinfo("Bilgi", "Lütfen silmek için bir kayıt seçin.", parent=self)
+            messagebox.showinfo("Bilgi", "Lütfen silmek için bir kayıt seçin.", parent=self, toast=True, toast_type="info")
             return
 
         confirm = messagebox.askyesno(
             "Kayıt Silme Onayı",
             f"'{rec.teacher_name}' isimli öğretmenin {rec.date_str} tarihli {rec.status} kaydını silmek istediğinize emin misiniz?",
-            parent=self
+            parent=self,
+            yes_text="Kaydı Sil",
+            no_text="Vazgeç",
+            danger=True,
         )
         if confirm:
             self.db.delete_attendance_record(rec.id)
             self.refresh_data()
-            messagebox.showinfo("Başarılı", "Devamsızlık kaydı başarıyla silindi.", parent=self)
+            messagebox.showinfo("Başarılı", "Devamsızlık kaydı başarıyla silindi.", parent=self, toast=True)
 
     def export_excel(self):
         if not self.records:
@@ -611,7 +620,7 @@ class AttendanceDialog(tk.Toplevel):
                 output_path=Path(out_path),
                 title=title
             )
-            messagebox.showinfo("Başarılı", f"Excel çizelgesi oluşturuldu:\n{saved_path}", parent=self)
+            messagebox.showinfo("Başarılı", f"Excel çizelgesi oluşturuldu: {Path(saved_path).name}", parent=self, toast=True)
             if os.name == "nt":
                 os.startfile(str(saved_path))
         except Exception as e:
@@ -642,7 +651,7 @@ class AttendanceDialog(tk.Toplevel):
                 output_path=Path(out_path),
                 title=title
             )
-            messagebox.showinfo("Başarılı", f"PDF belgesi oluşturuldu:\n{saved_path}", parent=self)
+            messagebox.showinfo("Başarılı", f"PDF belgesi oluşturuldu: {Path(saved_path).name}", parent=self, toast=True)
             if os.name == "nt":
                 os.startfile(str(saved_path))
         except Exception as e:

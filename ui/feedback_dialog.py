@@ -4,7 +4,7 @@ Kullanıcıların karşılaştıkları hataları, özellik önerilerini ve teşe
 doğrudan geliştiriciye güvenli ve pratik biçimde iletmesini sağlar.
 """
 import tkinter as tk
-from tkinter import messagebox
+from ui import dialogs as messagebox
 import webbrowser
 from typing import Optional
 import customtkinter as ctk
