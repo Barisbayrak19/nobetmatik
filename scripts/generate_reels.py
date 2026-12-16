@@ -411,8 +411,8 @@ def render_cta_scene(local_t: float, duration: float, progress: float, icon_img:
         cta_box = Image.new("RGBA", (WIDTH, 320), (0, 0, 0, 0))
         cd = ImageDraw.Draw(cta_box)
         cd.rounded_rectangle([66, 0, 940, 126], radius=18, fill=(*COLOR_BLUE, 255))
-        cd.text((98, 26), "barisbayrak19.github.io/nobetmatik", font=FONTS["bold_46"], fill=(*COLOR_WHITE, 255))
-        cd.text((98, 160), "İndirme bağlantısı profildeki linkte", font=FONTS["semi_34"], fill=(191, 219, 254, 255))
+        cd.text((98, 26), "Ücretsiz İndirme Linki Profilde", font=FONTS["bold_46"], fill=(*COLOR_WHITE, 255))
+        cd.text((98, 160), "Biyografideki bağlantıya dokunun", font=FONTS["semi_34"], fill=(191, 219, 254, 255))
         cd.text((98, 214), "@nobetmatik  •  Açık Kaynak Masaüstü Uygulaması", font=FONTS["reg_28"], fill=(148, 163, 184, 255))
         paste_alpha(canvas, cta_box, (0, int(980 + 26 * (1 - p3))), p3)
 

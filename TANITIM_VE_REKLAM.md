@@ -69,7 +69,7 @@ Beta aşamasında görüş, hata bildirimi ve okulunuza özel taleplerinizi GitH
 1. **0–4 sn (Kanca):** *"Sabah 08:20'de öğretmen raporlu aradığında boş dersi olan nöbetçiyi Excel'den tek tek aramayı bırakın."*
 2. **4–14 sn (Çözüm):** Ekran kaydında `İkame Sistemi`'nde gelmeyen öğretmenin yalnızca eksik ders saatlerini (ör. 3–4. ders) işaretleyip `Otomatik Dağıt` butonuna basışınızı gösterin.
 3. **14–22 sn (Çıktı & Adalet):** `Toplu Önizle & Yazdır` ve `Haftalık Nöbet` matrisini gösterin; *"e-Okul PDF'ini verin, adil dağıtılsın."*
-4. **22–28 sn (CTA):** *"Tamamen ücretsiz ve kurulumsuz. İndirme bağlantısı profildeki linkte (barisbayrak19.github.io/nobetmatik)."*
+4. **22–28 sn (CTA):** *"Tamamen ücretsiz ve kurulumsuz. İndirme bağlantısı profildeki linkte."*
 
 ---
 
