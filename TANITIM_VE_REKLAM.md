@@ -1,6 +1,6 @@
 # 📣 NöbetMatik v2.4.1 Beta — Tanıtım, Duyuru ve Yayın Rehberi
 
-Bu dosya; okul yöneticileri, müdür yardımcıları ve bilişim teknolojileri öğretmenleri topluluklarında **kendi kişisel sosyal medya hesaplarınızı paylaşmadan** NöbetMatik'i duyurmanız için hazırlanmış güncel tanıtım paketidir.
+Bu dosya; okul müdürleri, müdür yardımcıları ve eğitim yöneticisi topluluklarında **kendi kişisel sosyal medya hesaplarınızı paylaşmadan** NöbetMatik'i duyurmanız için hazırlanmış güncel tanıtım paketidir.
 
 ---
 
@@ -19,7 +19,7 @@ Bu dosya; okul yöneticileri, müdür yardımcıları ve bilişim teknolojileri 
 
 **Konu Metni:**
 ```markdown
-Merhaba değerli meslektaşlarım ve okul yöneticileri,
+Merhaba değerli meslektaşlarım ve okul idarecileri,
 
 Okul idarecilerinin her hafta nöbet çizelgesi hazırlama ve sabah 08:20'de gelmeyen öğretmenin yerine boş dersi olan nöbetçi bulma telaşını azaltmak için geliştirdiğim açık kaynaklı masaüstü yazılımı **NöbetMatik v2.4.1 Beta**'yı ücretsiz olarak paylaşıyorum.
 
@@ -43,10 +43,10 @@ Beta aşamasında görüş, hata bildirimi ve okulunuza özel taleplerinizi GitH
 
 ---
 
-## 📱 2. Telegram / WhatsApp İdareci & BTR Grupları İçin Kısa Mesaj
+## 📱 2. Telegram / WhatsApp Okul İdarecileri Grupları İçin Kısa Mesaj
 
 ```text
-📢 Okul idarecileri ve BTR öğretmenleri için ücretsiz araç: NöbetMatik v2.4.1 Beta
+📢 Okul müdürleri ve müdür yardımcıları için ücretsiz araç: NöbetMatik v2.4.1 Beta
 
 🔹 e-Okul / aSc / Bilsa ders programlarını okuyup boş saatleri otomatik çıkarır.
 🔹 Kıdem, muafiyet ve ders yüküne göre adil haftalık nöbet dağıtır.
