@@ -541,12 +541,19 @@ class AttendanceDialog(tk.Toplevel):
             out_file = slips_dir / f"Gorevlendirme_{rec.date_str}_{safe_name}.html"
             t_obj = self.teacher_map.get(rec.teacher_id) or Teacher(id=rec.teacher_id, name=rec.teacher_name, branch=rec.branch)
             try:
+                day_names_tr = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
+                try:
+                    dt = datetime.date.fromisoformat(rec.date_str)
+                    day_name = day_names_tr[dt.weekday()] if dt.weekday() < 5 else "Pazartesi"
+                except Exception:
+                    day_name = "Pazartesi"
                 self.sub_service.export_substitution_html(
                     output_path=str(out_file),
                     date_str=rec.date_str,
-                    day_name="Pazartesi", # default
+                    day_name=day_name,
                     absent_teacher=t_obj,
-                    assignments=matched_subs
+                    assignments=matched_subs,
+                    absent_status=rec.status
                 )
                 rec.slip_path = str(out_file.resolve())
                 self.db.save_attendance_record(rec)

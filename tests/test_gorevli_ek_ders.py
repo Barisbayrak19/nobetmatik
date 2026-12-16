@@ -227,6 +227,79 @@ class TestGorevliEkDers(unittest.TestCase):
         self.assertIn("[Ek Ders (Branş)]", rep_text)
         self.assertNotIn("⭐", rep_text)
 
+    def test_in_memory_gorevli_status_without_saved_attendance_in_exports(self):
+        """Devam kaydı henüz DB'ye kaydedilmemişken bile bellek içi absent_statuses ile Görevli çıktısı Ek Ders yazmamalıdır."""
+        sub = SubstitutionAssignment(
+            id="sub-mem-1", date_str=self.date_str, period=3,
+            absent_teacher_id=self.t_absent.id, class_name="6/A", subject_code="MAT",
+            duty_teacher_id=self.t_duty_same.id, is_ek_ders=False,
+            notes="İkame Görevlendirme: Mehmet Mat"
+        )
+        # DB'de AttendanceRecord yok, ancak bellek içi durum Görevli
+        daily_pdf_gov = Path(self.sub_service.export_daily_substitutions_pdf(
+            str(self.temp_dir / "daily_mem_gov.pdf"),
+            self.date_str, "Pazartesi", [sub],
+            absent_statuses={self.t_absent.id: "Görevli"}
+        ))
+        doc = pymupdf.open(str(daily_pdf_gov))
+        pdf_text = doc[0].get_text("text")
+        doc.close()
+        self.assertNotIn("Ek Ders (Branş)", pdf_text)
+
+        daily_html_gov = Path(self.sub_service.export_daily_substitutions_html(
+            str(self.temp_dir / "daily_mem_gov.html"),
+            self.date_str, "Pazartesi", [sub],
+            absent_statuses={self.t_absent.id: "Görevli"}
+        ))
+        self.assertNotIn("Ek Ders", daily_html_gov.read_text(encoding="utf-8").split("<tbody>")[1].split("</tbody>")[0])
+
+        # Aynı veri Raporlu ile verildiğinde Ek Ders yazmalı
+        daily_pdf_rap = Path(self.sub_service.export_daily_substitutions_pdf(
+            str(self.temp_dir / "daily_mem_rap.pdf"),
+            self.date_str, "Pazartesi", [sub],
+            absent_statuses={self.t_absent.id: "Raporlu"}
+        ))
+        doc_r = pymupdf.open(str(daily_pdf_rap))
+        rap_text = doc_r[0].get_text("text")
+        doc_r.close()
+        self.assertIn("[Ek Ders (Branş)]", rap_text)
+
+    def test_notes_fallback_blocks_ek_ders_when_status_missing(self):
+        """Durum bilgisi eksik kalsa bile notta Md. 16 (Görevli-İzinli) varsa PDF/HTML Ek Ders göstermemelidir."""
+        sub = SubstitutionAssignment(
+            id="sub-note-1", date_str=self.date_str, period=3,
+            absent_teacher_id=self.t_absent.id, class_name="6/A", subject_code="MAT",
+            duty_teacher_id=self.t_duty_same.id, is_ek_ders=False,
+            notes="İkame Görevlendirme: Mehmet Mat (Görevli-İzinli Yerine - Ek Ders Yok)"
+        )
+        daily_pdf = Path(self.sub_service.export_daily_substitutions_pdf(
+            str(self.temp_dir / "daily_note_gov.pdf"),
+            self.date_str, "Pazartesi", [sub]
+        ))
+        doc = pymupdf.open(str(daily_pdf))
+        pdf_text = doc[0].get_text("text")
+        doc.close()
+        self.assertNotIn("Ek Ders (Branş)", pdf_text)
+
+        slip_html = Path(self.sub_service.export_substitution_html(
+            str(self.temp_dir / "slip_note_gov.html"),
+            self.date_str, "Pazartesi", self.t_absent, [sub]
+        ))
+        self.assertNotIn("Ek Ders Hak Eder", slip_html.read_text(encoding="utf-8"))
+
+    def test_substitution_view_exports_forward_live_absent_status(self):
+        """SubstitutionView önizleme ve dışa aktarım metotları canlı teacher_absence_status bilgisini iletmelidir."""
+        import inspect
+        from ui.substitution_dialog import SubstitutionView
+
+        for method_name in ("preview_daily", "export_daily_pdf", "export_daily_html"):
+            src = inspect.getsource(getattr(SubstitutionView, method_name))
+            self.assertIn("absent_statuses=", src, f"{method_name} absent_statuses iletmelidir.")
+
+        for method_name in ("preview_single", "export_pdf", "export_html"):
+            src = inspect.getsource(getattr(SubstitutionView, method_name))
+            self.assertIn("absent_status=", src, f"{method_name} absent_status iletmelidir.")
+
 
 if __name__ == "__main__":
     unittest.main()

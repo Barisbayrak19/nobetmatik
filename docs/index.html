@@ -1,0 +1,1395 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NöbetMatik v2.4.1 Beta — MEB Okulları İçin Ücretsiz Nöbet & İkame Yönetimi</title>
+  <meta name="description" content="MEB Nöbet Yönetmeliği ile tam uyumlu, e-Okul/aSc/Bilsa destekli, çevrimdışı ve kurulumsuz okul haftalık nöbet dağıtım ve boş ders ikame yazılımı.">
+  <link rel="icon" type="image/png" href="assets/app_icon.png">
+  <style>
+    :root {
+      --bg-paper: #F6F4EE;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #EDE9DF;
+      --ink-primary: #0D1B36;
+      --ink-secondary: #435166;
+      --ink-muted: #64748B;
+      --accent-blue: #1D4ED8;
+      --accent-blue-hover: #1E40AF;
+      --accent-blue-soft: #EFF6FF;
+      --accent-emerald: #047857;
+      --accent-emerald-soft: #ECFDF5;
+      --accent-amber: #B45309;
+      --accent-amber-soft: #FEF3C7;
+      --border-hairline: #E2DDD0;
+      --border-strong: #CEC7B5;
+      --shadow-sm: 0 1px 2px rgba(13, 27, 54, 0.05);
+      --shadow-md: 0 10px 28px -8px rgba(13, 27, 54, 0.10), 0 2px 6px rgba(13, 27, 54, 0.04);
+      --shadow-lg: 0 24px 48px -12px rgba(13, 27, 54, 0.16);
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --font-sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+      --container-max: 1200px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background-color: var(--bg-paper);
+      color: var(--ink-primary);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    img {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    :focus-visible {
+      outline: 3px solid var(--accent-blue);
+      outline-offset: 2px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: var(--container-max);
+      margin-inline: auto;
+      padding-inline: 24px;
+    }
+
+    /* Top Beta Strip */
+    .beta-ribbon {
+      background: var(--ink-primary);
+      color: #F8FAFC;
+      font-size: 0.84rem;
+      padding: 8px 16px;
+      text-align: center;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .beta-ribbon span {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .beta-pill {
+      background: #2563EB;
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 0.72rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    /* Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(246, 244, 238, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      min-height: 68px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      font-weight: 800;
+      font-size: 1.15rem;
+      letter-spacing: -0.02em;
+      color: var(--ink-primary);
+    }
+
+    .brand img {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+    }
+
+    .brand-tag {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--accent-blue);
+      background: var(--accent-blue-soft);
+      border: 1px solid #BFDBFE;
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    .main-nav {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 0.93rem;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    .main-nav a:hover {
+      color: var(--accent-blue);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 0.92rem;
+      padding: 10px 18px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.12s ease, box-shadow 0.16s ease;
+      white-space: nowrap;
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: var(--accent-blue);
+      color: #FFFFFF;
+      box-shadow: 0 2px 8px rgba(29, 78, 216, 0.25);
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-blue-hover);
+      box-shadow: 0 4px 14px rgba(29, 78, 216, 0.30);
+    }
+
+    .btn-secondary {
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .btn-secondary:hover {
+      background: #FDFCF9;
+      border-color: var(--ink-primary);
+    }
+
+    .btn-lg {
+      padding: 13px 24px;
+      font-size: 1rem;
+      border-radius: 8px;
+    }
+
+    /* Asymmetric Hero */
+    .hero {
+      padding-block: 54px 64px;
+      border-bottom: 1px solid var(--border-hairline);
+      background-image:
+        linear-gradient(to right, rgba(13, 27, 54, 0.03) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(13, 27, 54, 0.03) 1px, transparent 1px);
+      background-size: 36px 36px;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr);
+      gap: 44px;
+      align-items: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--accent-emerald);
+      background: var(--accent-emerald-soft);
+      border: 1px solid #A7F3D0;
+      padding: 5px 12px;
+      border-radius: 999px;
+      margin-bottom: 18px;
+    }
+
+    .hero h1 {
+      margin: 0 0 18px;
+      font-size: clamp(2rem, 3.6vw, 2.95rem);
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      font-weight: 850;
+      color: var(--ink-primary);
+    }
+
+    .hero-lead {
+      margin: 0 0 26px;
+      font-size: 1.08rem;
+      color: var(--ink-secondary);
+      max-width: 54ch;
+    }
+
+    .hero-cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .trust-strip {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 18px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border-hairline);
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    .trust-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .trust-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--accent-emerald);
+      flex-shrink: 0;
+    }
+
+    /* Hero Window Frame */
+    .hero-showcase {
+      position: relative;
+    }
+
+    .window-frame {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+    }
+
+    .window-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: #F1EFE8;
+      border-bottom: 1px solid var(--border-hairline);
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+    }
+
+    .window-dots {
+      display: flex;
+      gap: 6px;
+    }
+
+    .window-dots span {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: #D6D0C2;
+    }
+
+    .hero-img-btn {
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      position: relative;
+    }
+
+    .hero-img-btn:hover .zoom-hint {
+      opacity: 1;
+    }
+
+    .zoom-hint {
+      position: absolute;
+      right: 14px;
+      bottom: 14px;
+      background: rgba(13, 27, 54, 0.86);
+      color: #FFFFFF;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 6px;
+      opacity: 0.92;
+      transition: opacity 0.16s ease;
+    }
+
+    /* Section chrome */
+    .section {
+      padding-block: 68px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .section-surface {
+      background: var(--bg-surface);
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 36px;
+    }
+
+    .section-kicker {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent-blue);
+      margin-bottom: 8px;
+    }
+
+    .section-title {
+      margin: 0;
+      font-size: clamp(1.55rem, 2.6vw, 2.15rem);
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      color: var(--ink-primary);
+    }
+
+    .section-sub {
+      margin: 8px 0 0;
+      color: var(--ink-secondary);
+      max-width: 58ch;
+      font-size: 0.98rem;
+    }
+
+    /* Bento Features */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .bento-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 26px;
+      box-shadow: var(--shadow-sm);
+      transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .bento-card:hover {
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-md);
+      transform: translateY(-2px);
+    }
+
+    .span-7 { grid-column: span 7; }
+    .span-5 { grid-column: span 5; }
+    .span-4 { grid-column: span 4; }
+    .span-6 { grid-column: span 6; }
+
+    .bento-highlight {
+      background: linear-gradient(155deg, #FFFFFF 0%, #F4F8FF 100%);
+      border-color: #C7D9FA;
+    }
+
+    .bento-tag {
+      display: inline-flex;
+      align-self: flex-start;
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: var(--bg-subtle);
+      color: var(--ink-primary);
+    }
+
+    .bento-tag-new {
+      background: var(--accent-amber-soft);
+      color: var(--accent-amber);
+    }
+
+    .bento-card h3 {
+      margin: 0;
+      font-size: 1.15rem;
+      line-height: 1.3;
+      letter-spacing: -0.015em;
+    }
+
+    .bento-card p {
+      margin: 0;
+      font-size: 0.94rem;
+      color: var(--ink-secondary);
+    }
+
+    .mini-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .mini-pills span {
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 5px;
+      background: var(--bg-paper);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-secondary);
+    }
+
+    /* Gallery */
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .shot-card {
+      background: var(--bg-paper);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+    }
+
+    .shot-card:hover {
+      border-color: var(--accent-blue);
+      box-shadow: var(--shadow-md);
+      transform: translateY(-2px);
+    }
+
+    .shot-trigger {
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      background: #E9E4D8;
+      text-align: left;
+      overflow: hidden;
+    }
+
+    .shot-trigger img {
+      width: 100%;
+      aspect-ratio: 1382 / 852;
+      object-fit: cover;
+      transition: transform 0.25s ease;
+    }
+
+    .shot-card:hover .shot-trigger img {
+      transform: scale(1.018);
+    }
+
+    .shot-meta {
+      padding: 15px 17px 17px;
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border-hairline);
+      flex: 1;
+    }
+
+    .shot-meta h3 {
+      margin: 0 0 4px;
+      font-size: 0.98rem;
+      color: var(--ink-primary);
+    }
+
+    .shot-meta p {
+      margin: 0;
+      font-size: 0.86rem;
+      color: var(--ink-secondary);
+    }
+
+    /* Steps */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .step-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 26px;
+    }
+
+    .step-num {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      font-weight: 800;
+      color: var(--accent-blue);
+      background: var(--accent-blue-soft);
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 6px;
+      margin-bottom: 14px;
+    }
+
+    .step-card h3 {
+      margin: 0 0 8px;
+      font-size: 1.08rem;
+    }
+
+    .step-card p {
+      margin: 0;
+      font-size: 0.93rem;
+      color: var(--ink-secondary);
+    }
+
+    /* FAQ Accordion (Modern Web Guidance compliant: no headings inside summary, chevron beside label) */
+    .faq-list {
+      display: grid;
+      gap: 12px;
+      max-width: 860px;
+    }
+
+    details.faq-item {
+      background: var(--bg-paper);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+
+    details.faq-item[open] {
+      border-color: var(--border-strong);
+      background: var(--bg-surface);
+    }
+
+    details.faq-item summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 16px 20px;
+      font-weight: 700;
+      font-size: 1rem;
+      color: var(--ink-primary);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    details.faq-item summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.faq-item summary::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-right: 2px solid var(--accent-blue);
+      border-bottom: 2px solid var(--accent-blue);
+      transform: rotate(-45deg);
+      flex-shrink: 0;
+      transition: transform 0.18s ease;
+      margin-top: -1px;
+    }
+
+    details.faq-item[open] summary::before {
+      transform: rotate(45deg);
+      margin-top: -4px;
+    }
+
+    .faq-body {
+      padding: 0 20px 18px 38px;
+      color: var(--ink-secondary);
+      font-size: 0.94rem;
+    }
+
+    .faq-body p {
+      margin: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      details.faq-item::details-content {
+        transition: opacity 0.2s ease;
+        opacity: 0;
+      }
+      details.faq-item[open]::details-content {
+        opacity: 1;
+      }
+    }
+
+    /* Release Box */
+    .release-banner {
+      background: var(--ink-primary);
+      color: #F8FAFC;
+      border-radius: var(--radius-lg);
+      padding: 36px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+
+    .release-banner h2 {
+      margin: 0 0 8px;
+      font-size: 1.6rem;
+      letter-spacing: -0.02em;
+    }
+
+    .release-banner p {
+      margin: 0;
+      color: #CBD5E1;
+      max-width: 54ch;
+      font-size: 0.96rem;
+    }
+
+    .release-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .btn-light {
+      background: #FFFFFF;
+      color: var(--ink-primary);
+    }
+
+    .btn-light:hover {
+      background: #EFF6FF;
+    }
+
+    .btn-outline-light {
+      background: transparent;
+      color: #FFFFFF;
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+
+    .btn-outline-light:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: #FFFFFF;
+    }
+
+    /* Footer */
+    .site-footer {
+      padding-block: 36px 48px;
+      font-size: 0.88rem;
+      color: var(--ink-muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    .footer-links a:hover {
+      color: var(--accent-blue);
+      text-decoration: underline;
+    }
+
+    /* Lightbox Dialog (Modern Web Guidance compliant: closedby="any" + ::backdrop) */
+    dialog.lightbox {
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 0;
+      max-width: min(1160px, calc(100vw - 32px));
+      max-height: calc(100vh - 32px);
+      width: 100%;
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      box-shadow: var(--shadow-lg);
+      margin: auto;
+    }
+
+    dialog.lightbox::backdrop {
+      background: rgba(13, 27, 54, 0.72);
+      backdrop-filter: blur(4px);
+    }
+
+    .lightbox-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-hairline);
+      background: var(--bg-paper);
+    }
+
+    .lightbox-title {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .lightbox-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .icon-btn {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      color: var(--ink-primary);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+
+    .icon-btn:hover {
+      background: var(--accent-blue-soft);
+      border-color: var(--accent-blue);
+      color: var(--accent-blue);
+    }
+
+    .lightbox-body {
+      padding: 14px;
+      background: #ECE7DA;
+      display: flex;
+      justify-content: center;
+    }
+
+    .lightbox-body img {
+      max-height: calc(100vh - 170px);
+      width: auto;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+    }
+
+    .lightbox-caption {
+      margin: 0;
+      padding: 12px 18px;
+      font-size: 0.9rem;
+      color: var(--ink-secondary);
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    /* Responsive */
+    @media (max-width: 980px) {
+      .hero-grid {
+        grid-template-columns: 1fr;
+        gap: 32px;
+      }
+      .bento-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .span-7, .span-5, .span-4, .span-6 {
+        grid-column: span 1;
+      }
+      .gallery-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .steps-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .hero-grid > *,
+    .bento-grid > *,
+    .gallery-grid > *,
+    .steps-grid > *,
+    .faq-list > * {
+      min-width: 0;
+    }
+
+    @media (max-width: 680px) {
+      .container {
+        padding-inline: 16px;
+      }
+      .main-nav {
+        display: none;
+      }
+      .header-actions .btn-secondary {
+        display: none;
+      }
+      .brand-tag {
+        display: none;
+      }
+      .hero {
+        padding-block: 32px 42px;
+      }
+      .hero-cta-row .btn {
+        width: 100%;
+        white-space: normal;
+      }
+      .window-bar {
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .trust-strip {
+        grid-template-columns: 1fr;
+      }
+      .bento-grid,
+      .gallery-grid {
+        grid-template-columns: 1fr;
+      }
+      .release-banner {
+        padding: 22px;
+      }
+      .release-actions .btn {
+        width: 100%;
+        white-space: normal;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="beta-ribbon">
+    <span>
+      <span class="beta-pill">v2.4.1 Beta</span>
+      Kısmi ders saatli ikame ve Görevli-İzinli (Md. 16) ek ders düzeltmesiyle yayında — kurulumsuz taşınabilir Windows uygulaması.
+    </span>
+  </div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand">
+        <img src="assets/app_icon.png" alt="NöbetMatik logosu" width="34" height="34">
+        <span>NöbetMatik</span>
+        <span class="brand-tag">v2.4.1</span>
+      </a>
+
+      <nav class="main-nav" aria-label="Ana menü">
+        <a href="#ozellikler">Özellikler</a>
+        <a href="#ekranlar">Ekran Görüntüleri</a>
+        <a href="#nasil-calisir">Nasıl Çalışır</a>
+        <a href="#sss">S.S.S.</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="btn btn-secondary" href="https://github.com/Barisbayrak19/nobetmatik" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn btn-primary" href="https://github.com/Barisbayrak19/nobetmatik/releases/latest" target="_blank" rel="noopener">Ücretsiz İndir</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">MEB Yönetmeliğine Tam Uyumlu • Ücretsiz</div>
+          <h1>Okul nöbet yönetimini dakikalar içinde adaletle çözün.</h1>
+          <p class="hero-lead">
+            e-Okul, aSc Timetables ve Bilsa ders programlarını saniyeler içinde içeri aktarın; öğretmen yoğunluğuna göre adil nöbet dağıtın ve gelmeyen öğretmenlerin boş derslerini çakışmasız şekilde doldurun.
+          </p>
+
+          <div class="hero-cta-row">
+            <a class="btn btn-primary btn-lg" href="https://github.com/Barisbayrak19/nobetmatik/releases/latest" target="_blank" rel="noopener">
+              v2.4.1 Beta İndir (.zip)
+            </a>
+            <a class="btn btn-secondary btn-lg" href="#ekranlar">
+              9 Ekranı İncele
+            </a>
+          </div>
+
+          <div class="trust-strip">
+            <div class="trust-item"><span class="trust-dot"></span>Windows 10 / 11 (64-bit)</div>
+            <div class="trust-item"><span class="trust-dot"></span>Kurulum Yok • Tek Klasörden Çalışır</div>
+            <div class="trust-item"><span class="trust-dot"></span>%100 Çevrimdışı &amp; Yerel Veritabanı</div>
+            <div class="trust-item"><span class="trust-dot"></span>Açık Kaynak • Okullar İçin Ücretsiz</div>
+          </div>
+        </div>
+
+        <div class="hero-showcase">
+          <div class="window-frame">
+            <div class="window-bar">
+              <div class="window-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+              <span>NöbetMatik v2.4.1 — Haftalık Nöbet Çizelgesi</span>
+              <span>Açık Tema</span>
+            </div>
+            <button type="button" class="hero-img-btn" data-shot-index="0" aria-label="Haftalık nöbet çizelgesi ekran görüntüsünü büyüt">
+              <img
+                src="screenshots/01_haftalik_nobet.png"
+                alt="NöbetMatik v2.4.1 Haftalık Nöbet Çizelgesi — Pazartesi'den Cuma'ya dolu nöbet yerleri, sabit görev kilidi ve boş ders saatleri"
+                width="1382"
+                height="852"
+                fetchpriority="high"
+                decoding="async"
+              >
+              <span class="zoom-hint">Büyütmek için tıklayın</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="ozellikler" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">OKUL İDARESİ İÇİN TASARLANDI</div>
+            <h2 class="section-title">Sabah 08:20 krizlerine son veren akıllı nöbet asistanı</h2>
+            <p class="section-sub">Excel tablolarında tek tek boş ders aramak yerine, okulunuzun kurallarına ve MEB mevzuatına göre otomatik çalışan pratik araçlar.</p>
+          </div>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card bento-highlight span-7">
+            <div>
+              <span class="bento-tag">Tek Tıkla Program Okuma</span>
+              <h3>e-Okul, aSc Timetables ve Bilsa Ders Programı Aktarımı</h3>
+              <p>Haftalık ders programlarını e-Okul PDF çıktılarından, aSc XML/Excel dosyalarından veya Bilsa tablolarından okuyup öğretmenlerin boş derslerini otomatik çıkarır.</p>
+            </div>
+            <div class="mini-pills">
+              <span>e-Okul Öğretmen / Sınıf PDF</span>
+              <span>aSc XML &amp; Excel</span>
+              <span>Bilsa Çizelgeleri</span>
+              <span>Otomatik Boş Saat Tespiti</span>
+            </div>
+          </article>
+
+          <article class="bento-card bento-highlight span-5">
+            <div>
+              <span class="bento-tag bento-tag-new">v2.4.1 Yeniliği</span>
+              <h3>Kısmi Ders Yokluğu &amp; Md. 16 Ek Ders Uyumu</h3>
+              <p>Öğretmen tüm gün değil yalnızca örneğin 3–5. derslerde yoksa sadece o saatleri seçin. Görevli-izinli (Md. 16) öğretmen yerine giren branşdaşta yanlış ek ders yazılmasını engeller.</p>
+            </div>
+            <div class="mini-pills">
+              <span>Saat Bazlı İşaretleme</span>
+              <span>Çakışmasız İkame</span>
+              <span>Doğru Ek Ders İbaresi</span>
+            </div>
+          </article>
+
+          <article class="bento-card span-4">
+            <div>
+              <span class="bento-tag">Adalet Motoru</span>
+              <h3>2 Aşamalı Akıllı Nöbet Dağıtımı</h3>
+              <p>Hamilelik, süt izni, rehberlik ve 20/25 yıl kıdem muafiyetlerini korur; öğretmenlerin boş günlerini ve ders yükünü puanlayarak Gini adalet skoruyla dağıtır.</p>
+            </div>
+          </article>
+
+          <article class="bento-card span-4">
+            <div>
+              <span class="bento-tag">Sabah Takip</span>
+              <h3>Canlı Günün Özeti &amp; WhatsApp</h3>
+              <p>Bugün kim nerede nöbetçi, hangi sınıf boşta ve hangi öğretmenler o saat derste değil tek ekranda görün. Tek tıkla WhatsApp'tan kişiye özel bilgi gönderin.</p>
+            </div>
+          </article>
+
+          <article class="bento-card span-4">
+            <div>
+              <span class="bento-tag">Resmî Belgeler</span>
+              <h3>PDF, Excel, Word &amp; Nöbet Defteri</h3>
+              <p>Müdür ve müdür yardımcısı onaylı haftalık nöbet çizelgeleri, nöbet defteri sayfaları, günlük görevlendirme fişleri ve aylık nöbet puantaj ve ek ders özet çıktıları alın.</p>
+            </div>
+          </article>
+
+          <article class="bento-card span-6">
+            <div>
+              <span class="bento-tag">Gizlilik Öncelikli</span>
+              <h3>Tamamen Yerel SQLite Veritabanı</h3>
+              <p>Öğretmen telefon numaraları, ders programları ve rapor kayıtları buluta gitmez; yalnızca okulunuzun bilgisayarında saklanır ve tek tıkla yedeklenir.</p>
+            </div>
+          </article>
+
+          <article class="bento-card span-6">
+            <div>
+              <span class="bento-tag">Çoklu İdareci Desteği</span>
+              <h3>Birden Fazla İdareciyle Aynı Anda Çalışma</h3>
+              <p>Okul müdürü ve müdür yardımcıları, aynı okul içi yerel ağ (LAN) üzerinden ortak nöbet çizelgesini ve sabah ikame görevlendirmelerini çakışmasız şekilde eşzamanlı yönetebilir; her idareci kendi imza yetkilisiyle çıktı alabilir.</p>
+            </div>
+            <div class="mini-pills">
+              <span>Eşzamanlı LAN Paylaşımı</span>
+              <span>Ortak Nöbet &amp; İkame</span>
+              <span>İdareci Bazlı İmza</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="ekranlar" class="section section-surface">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">GERÇEK UYGULAMA EKRANLARI</div>
+            <h2 class="section-title">Anonim demo verileriyle tüm modüller</h2>
+            <p class="section-sub">Herhangi bir görsele tıklayarak büyük önizleme penceresinde inceleyebilirsiniz. Tüm isimler ve veriler kurgusaldır.</p>
+          </div>
+          <a class="btn btn-secondary" href="kullanim_kilavuzu.html">Detaylı Kullanım Kılavuzu</a>
+        </div>
+
+        <div class="gallery-grid" id="gallery-grid">
+          <article class="shot-card">
+            <button type="button" class="shot-trigger" data-shot-index="0">
+              <img src="screenshots/01_haftalik_nobet.png" alt="Haftalık nöbet matrisi ve sürükle-bırak kartları" width="1382" height="852" loading="lazy" decoding="async">
+            </button>
+            <div class="shot-meta">
+              <h3>1. Haftalık Nöbet Çizelgesi</h3>
+              <p>Sürükle-bırak atama, sabit nöbet kilidi, kapalı gün/slot yönetimi ve her öğretmenin boş ders saatleri.</p>
+            </div>
+          </article>
+
+          <article class="shot-card">
+            <button type="button" class="shot-trigger" data-shot-index="1">
+              <img src="screenshots/02_gunun_ozeti.png" alt="Canlı günün özeti ve boş sınıf takip panosu" width="1382" height="852" loading="lazy" decoding="async">
+            </button>
+            <div class="shot-meta">
+              <h3>2. Günün Özeti Panosu</h3>
+              <p>Günün aktif nöbetçileri, boş kalan sınıflar, müsait öğretmen havuzu ve hızlı WhatsApp duyuruları.</p>
+            </div>
+          </article>
+
+          <article class="shot-card">
+            <button type="button" class="shot-trigger" data-shot-index="2">
+              <img src="screenshots/03_ikame_asistani.png" alt="Kısmi ders saatli ikame ve boş ders doldurma asistanı" width="1382" height="852" loading="lazy" decoding="async">
+            </button>
+            <div class="shot-meta">
+              <h3>3. Kısmi Saatli İkame Asistanı</h3>
+              <p>Gelmeyen öğretmenin yalnızca eksik olduğu ders saatlerini seçip nöbetçi havuzundan çakışmasız görevlendirme.</p>
+            </div>
+          </article>
+
+          <article class="shot-card">
+            <button type="button" class="shot-trigger" data-shot-index="3">
+              <img src="screenshots/04_otomatik_dagitim.png" alt="Otomatik nöbet dağıtımı ve adalet istatistikleri" width="1382" height="852" loading="lazy" decoding="async">
+            </button>
+            <div class="shot-meta">
+              <h3>4. Otomatik Dağıtım Motoru</h3>
+              <p>Kıdem, muafiyet, tercih ve rotasyon ilkelerini anında uygulayan 2 aşamalı adalet motoru.</p>
+            </div>
+          </article>
+
+          <article class="shot-card">
+            <button type="button" class="shot-trigger" data-shot-index="4">
+              <img src="screenshots/05_ogretmenler.png" alt="Öğretmen yönetimi, muafiyet ve ders programı sekmesi" width="1382" height="852" loading="lazy" decoding="async">
+            </button>
+            <div class="shot-meta">
+              <h3>5. Öğretmen Yönetimi</h3>
+              <p>Branş, kıdem yılı, muafiyet durumu, gün tercihleri ve öğretmen bazlı devam/ikame geçmişi.</p>
+            </div>
+          </article>
+
+          <article class="shot-card">
+            <button type="button" class="shot-trigger" data-shot-index="5">
+              <img src="screenshots/06_nobet_yerleri.png" alt="Nöbet yerleri ve kapasite tanımlama ekranı" width="1382" height="852" loading="lazy" decoding="async">
+            </button>
+            <div class="shot-meta">
+              <h3>6. Nöbet Yerleri &amp; Kapasite</h3>
+              <p>Bahçe, katlar ve ek binalar için kapasite tanımları; sabahçı/öğlenci devre eşleştirme ayarları.</p>
+            </div>
+          </article>
+
+          <article class="shot-card">
+            <button type="button" class="shot-trigger" data-shot-index="6">
+              <img src="screenshots/07_ice_aktarma.png" alt="e-Okul, aSc ve Excel içe aktarma sihirbazı" width="1382" height="852" loading="lazy" decoding="async">
+            </button>
+            <div class="shot-meta">
+              <h3>7. İçe Aktarma Merkezi</h3>
+              <p>e-Okul PDF, Excel, CSV ve ders programı tablolarından hızlı öğretmen ve program aktarımı.</p>
+            </div>
+          </article>
+
+          <article class="shot-card">
+            <button type="button" class="shot-trigger" data-shot-index="7">
+              <img src="screenshots/08_raporlar.png" alt="Resmi PDF, Excel, Word ve nöbet defteri raporları" width="1382" height="852" loading="lazy" decoding="async">
+            </button>
+            <div class="shot-meta">
+              <h3>8. Belge &amp; Rapor Merkezi</h3>
+              <p>Resmî onaylı PDF çizelgeleri, aylık rotasyon kitapçığı, günlük nöbet defteri ve ek ders özetleri.</p>
+            </div>
+          </article>
+
+          <article class="shot-card">
+            <button type="button" class="shot-trigger" data-shot-index="8">
+              <img src="screenshots/09_ayarlar.png" alt="Okul bilgileri, ders saatleri ve güvenlik ayarları" width="1382" height="852" loading="lazy" decoding="async">
+            </button>
+            <div class="shot-meta">
+              <h3>9. Sistem &amp; Okul Ayarları</h3>
+              <p>Kurum anteti, ders saat aralıkları, talimatname maddeleri, tema ve yerel ağ paylaşım ayarları.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="nasil-calisir" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">HIZLI BAŞLANGIÇ</div>
+            <h2 class="section-title">Okulunuzda 3 adımda kullanıma hazır</h2>
+          </div>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <span class="step-num">ADIM 01</span>
+            <h3>İndirin ve Klasöre Çıkarın</h3>
+            <p>Taşınabilir <code>.zip</code> paketini indirin ve istediğiniz klasöre çıkarın. Kurulum sihirbazı veya yönetici yetkisi gerekmez; <code>NobetMatik.exe</code> ile doğrudan açılır.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">ADIM 02</span>
+            <h3>Programı &amp; Kadroyu Aktarın</h3>
+            <p>İçe Aktarma ekranından e-Okul PDF veya Excel/aSc ders programınızı seçin. Öğretmenler, branşlar ve boş ders saatleri otomatik tanımlanır.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">ADIM 03</span>
+            <h3>Dağıtın, İkame Edin, Yazdırın</h3>
+            <p>Otomatik Dağıtım ile haftalık çizelgeyi oluşturun; sabah gelmeyen öğretmeni İkame Sistemi'nden seçip tek tıkla resmî çizelgeyi yazdırın.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sss" class="section section-surface">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">SIKÇA SORULAN SORULAR</div>
+            <h2 class="section-title">Beta sürümü hakkında merak edilenler</h2>
+          </div>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>Uygulama gerçekten tamamen ücretsiz mi?</summary>
+            <div class="faq-body">
+              <p>Evet. NöbetMatik, okul idarecilerinin günlük iş yükünü azaltmak için açık kaynaklı geliştirilen ücretsiz bir projedir. Hiçbir reklam, abonelik veya öğretmen sayısı sınırı yoktur.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>Windows SmartScreen uyarısı çıkarsa ne yapmalıyım?</summary>
+            <div class="faq-body">
+              <p>Açık kaynak masaüstü yazılımlarında ücretli dijital imza sertifikası bulunmadığı için Windows ilk açılışta koruma uyarısı gösterebilir. Uyarı penceresinde <strong>Ek bilgi &rarr; Yine de çalıştır</strong> seçeneğine tıklamanız yeterlidir. Tüm kaynak kodlar GitHub üzerinde herkesin incelemesine açıktır.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>Okul verilerimiz internet üzerinden başka yere gönderiliyor mu?</summary>
+            <div class="faq-body">
+              <p>Hayır. Tüm öğretmen listeleri, telefon numaraları, ders programları ve nöbet geçmişi yalnızca sizin bilgisayarınızdaki <code>data/nobet.db</code> veritabanında saklanır. Uygulama tamamen çevrimdışı çalışabilir.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>Hangi ders programı yazılımlarıyla uyumludur?</summary>
+            <div class="faq-body">
+              <p>e-Okul öğretmen/sınıf PDF çıktıları, aSc Timetables (XML/Excel) ve Bilsa uyumlu Excel/CSV tablolarıyla doğrudan çalışır. Tekli ve ikili (sabahçı-öğlenci) eğitim düzenlerini destekler.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>Hata bulursam veya yeni özellik istersem nasıl bildirebilirim?</summary>
+            <div class="faq-body">
+              <p>Uygulama içindeki <strong>Geri Bildirim</strong> menüsünden veya GitHub Issues sayfasından okulunuzun ihtiyacını paylaşabilirsiniz. Beta sürecindeki geri dönüşler yeni sürümlere doğrudan yansıtılmaktadır.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="release-banner">
+          <div>
+            <h2>Okulunuzda hemen deneyin — NöbetMatik v2.4.1 Beta</h2>
+            <p>Kurulum gerektirmez, sıfır gerçek veriyle tertemiz açılır. Geri bildirimlerinizle uygulamayı birlikte geliştirelim.</p>
+          </div>
+          <div class="release-actions">
+            <a class="btn btn-light btn-lg" href="https://github.com/Barisbayrak19/nobetmatik/releases/latest" target="_blank" rel="noopener">Son Sürümü İndir (.zip)</a>
+            <a class="btn btn-outline-light btn-lg" href="https://github.com/Barisbayrak19/nobetmatik/issues" target="_blank" rel="noopener">Öneri / Hata Bildir</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>NöbetMatik v2.4.1 Beta &copy; 2026 Barış Bayrak • Eğitim kurumları için açık kaynak masaüstü yazılımı.</div>
+      <div class="footer-links">
+        <a href="https://github.com/Barisbayrak19/nobetmatik" target="_blank" rel="noopener">GitHub Deposu</a>
+        <a href="https://github.com/Barisbayrak19/nobetmatik/releases" target="_blank" rel="noopener">Tüm Sürümler</a>
+        <a href="kullanim_kilavuzu.html">Kullanım Kılavuzu</a>
+      </div>
+    </div>
+  </footer>
+
+  <dialog id="lightbox-dialog" class="lightbox" closedby="any" aria-labelledby="lightbox-title">
+    <div class="lightbox-header">
+      <h2 id="lightbox-title" class="lightbox-title">Ekran Önizleme</h2>
+      <div class="lightbox-controls">
+        <button type="button" id="lb-prev" class="icon-btn" aria-label="Önceki ekran">&larr; Önceki</button>
+        <button type="button" id="lb-next" class="icon-btn" aria-label="Sonraki ekran">Sonraki &rarr;</button>
+        <button type="button" id="lb-close" class="icon-btn" aria-label="Önizlemeyi kapat">Kapat &times;</button>
+      </div>
+    </div>
+    <div class="lightbox-body">
+      <img id="lightbox-img" src="" alt="" width="1382" height="852">
+    </div>
+    <p id="lightbox-caption" class="lightbox-caption"></p>
+  </dialog>
+
+  <script>
+    (function () {
+      const SHOTS = [
+        {
+          src: "screenshots/01_haftalik_nobet.png",
+          title: "1. Haftalık Nöbet Çizelgesi",
+          caption: "Pazartesi'den Cuma'ya tam dolu nöbet matrisi, sabit görev kilidi, kapalı slot işaretçisi ve boş ders satırları."
+        },
+        {
+          src: "screenshots/02_gunun_ozeti.png",
+          title: "2. Günün Özeti Panosu",
+          caption: "O gün görevli nöbetçiler, boş kalan sınıflar, müsait öğretmen havuzu ve tek tıkla WhatsApp gönderimi."
+        },
+        {
+          src: "screenshots/03_ikame_asistani.png",
+          title: "3. Kısmi Ders Saatli İkame Asistanı",
+          caption: "Gelmeyen öğretmenin yalnızca eksik olduğu ders saatlerini seçerek çakışmasız nöbetçi görevlendirme ve Md. 16 ek ders kontrolü."
+        },
+        {
+          src: "screenshots/04_otomatik_dagitim.png",
+          title: "4. Otomatik Nöbet Dağıtımı",
+          caption: "Mevzuat muafiyetleri, kıdem, tercih ve ders yüküne göre adalet puanlı 2 aşamalı otomatik yerleştirme."
+        },
+        {
+          src: "screenshots/05_ogretmenler.png",
+          title: "5. Öğretmen Yönetimi",
+          caption: "Branş, kıdem, muafiyet, gün tercihi ve öğretmene ait nöbet/ikame geçmişinin tek ekrandan yönetimi."
+        },
+        {
+          src: "screenshots/06_nobet_yerleri.png",
+          title: "6. Nöbet Yerleri ve Kapasite",
+          caption: "Kat ve bahçe nöbet noktaları, kapasite sayıları ve ikili eğitim devre eşleştirme tanımları."
+        },
+        {
+          src: "screenshots/07_ice_aktarma.png",
+          title: "7. İçe Aktarma Merkezi",
+          caption: "e-Okul PDF, Excel, CSV ve ders programı tablolarından hızlı veri aktarımı."
+        },
+        {
+          src: "screenshots/08_raporlar.png",
+          title: "8. Belge ve Rapor Merkezi",
+          caption: "PDF, Excel, Word çizelgeleri, aylık rotasyonlu kitapçık, günlük nöbet defteri ve ek ders özetleri."
+        },
+        {
+          src: "screenshots/09_ayarlar.png",
+          title: "9. Sistem ve Okul Ayarları",
+          caption: "Okul anteti, imza yetkilileri, ders vakit çizelgesi, görünüm ve yerel ağ ayarları."
+        }
+      ];
+
+      const dialog = document.getElementById("lightbox-dialog");
+      const lbImg = document.getElementById("lightbox-img");
+      const lbTitle = document.getElementById("lightbox-title");
+      const lbCaption = document.getElementById("lightbox-caption");
+      const btnPrev = document.getElementById("lb-prev");
+      const btnNext = document.getElementById("lb-next");
+      const btnClose = document.getElementById("lb-close");
+      let currentIndex = 0;
+
+      function renderShot(index) {
+        currentIndex = (index + SHOTS.length) % SHOTS.length;
+        const shot = SHOTS[currentIndex];
+        lbImg.src = shot.src;
+        lbImg.alt = shot.title;
+        lbTitle.textContent = shot.title;
+        lbCaption.textContent = shot.caption;
+      }
+
+      document.querySelectorAll("[data-shot-index]").forEach(function (trigger) {
+        trigger.addEventListener("click", function () {
+          const idx = parseInt(trigger.getAttribute("data-shot-index"), 10) || 0;
+          renderShot(idx);
+          dialog.showModal();
+        });
+      });
+
+      btnPrev.addEventListener("click", function () { renderShot(currentIndex - 1); });
+      btnNext.addEventListener("click", function () { renderShot(currentIndex + 1); });
+      btnClose.addEventListener("click", function () { dialog.close(); });
+
+      dialog.addEventListener("keydown", function (e) {
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          renderShot(currentIndex - 1);
+        } else if (e.key === "ArrowRight") {
+          e.preventDefault();
+          renderShot(currentIndex + 1);
+        }
+      });
+
+      // Fallback for browsers without native closedby="any" support (e.g. Safari)
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        dialog.addEventListener("click", function (event) {
+          if (event.target === dialog) {
+            const rect = dialog.getBoundingClientRect();
+            const isInDialog =
+              rect.top <= event.clientY &&
+              event.clientY <= rect.top + rect.height &&
+              rect.left <= event.clientX &&
+              event.clientX <= rect.left + rect.width;
+            if (!isInDialog) {
+              dialog.close();
+            }
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

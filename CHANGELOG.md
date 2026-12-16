@@ -4,6 +4,15 @@ Bu dosya, NöbetMatik projesinde yapılan tüm yenilikleri, geliştirmeleri ve h
 
 ---
 
+## 🚀 [v2.4.1] - 2026-12-16
+
+### ✨ Kısmi Ders Yokluğu, Görevli (Md. 16) Ek Ders Düzeltmesi & Beta Hazırlığı
+- **Ders Saat Bazlı Gelmeme (Kısmi Yokluk):** Bir öğretmen tüm gün değil yalnızca belirli ders saatlerinde (örneğin 3–5. dersler) yoksa, sadece o ders saatleri boş ders olarak işaretlenebilir ve yalnızca o saatler için ikame görevlendirmesi yapılabilir.
+- **Görevli-İzinli (Md. 16) Ek Ders Düzeltmesi:** İkame çıktısı/raporunda görevli-izinli öğretmen yerine giren aynı branş öğretmenlerine yanlışlıkla `[Ek Ders (Branş)]` ibaresi yazılması sorunu giderildi.
+- **Tanıtım & Önizleme Paketi:** Tam anonimleştirilmiş demo veritabanı, güncel v2.4.1 ekran görüntüleri ve proje web sayfası (`docs/index.html`) eklendi.
+
+---
+
 ## 🚀 [v2.4.0] - 2026-12-14
 
 ### 🎨 Modern Arayüz, Tam Koyu Tema (Dark Mode) & Lucide İkon Sistemi

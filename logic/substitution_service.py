@@ -10,7 +10,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Optional, Tuple, Set, Iterable
 
 from core.models import (
     Teacher, Location, Day, TeacherLesson, SubstitutionAssignment, SubstitutionFairnessReport
@@ -144,6 +144,23 @@ def is_substitution_ek_ders_eligible(
         reason = "Branş Uyumu (+1)" if is_branch_match else "İdare Görevlendirmesi (+1)"
         return True, reason
     return False, "Nöbet Nezareti (Ücretsiz)"
+
+
+def parse_absent_periods_str(periods_missed: Optional[str]) -> Optional[Set[int]]:
+    """
+    Devam takip kaydındaki 'periods_missed' alanını ayrıştırır.
+    - 'Tüm Gün' / boş değer -> None (tüm gün yok)
+    - '6, 7 (2/5 Saat - Kısmi)' veya '6, 7 (2 Saat)' -> {6, 7}
+    Parantez içindeki özet sayılar (örn. '(2/5 Saat)') ayıklanmadan önce temizlenir.
+    """
+    if not periods_missed:
+        return None
+    norm = str(periods_missed).strip().lower()
+    if not norm or "tüm gün" in norm or "tum gun" in norm:
+        return None
+    cleaned = re.sub(r"\([^)]*\)", "", str(periods_missed))
+    nums = [int(x) for x in re.findall(r"\d+", cleaned) if 1 <= int(x) <= 12]
+    return set(nums) if nums else None
 
 
 SUBJECT_TO_BRANCH = {
@@ -733,6 +750,140 @@ class SubstitutionService:
                 })
         return results
 
+    @staticmethod
+    def _resolve_effective_absent_status(
+        sub: SubstitutionAssignment,
+        explicit_status: Optional[str]
+    ) -> Optional[str]:
+        """Devamsızlık durumunu açık durum veya ikame notundaki Md. 16 bilgisinden çözümler."""
+        if explicit_status is not None and str(explicit_status).strip():
+            return explicit_status
+        norm_notes = clean_unicode_text(sub.notes or "").replace("İ", "i").replace("I", "ı").lower()
+        if not sub.is_ek_ders and "görevli-izinli" in norm_notes:
+            return "Görevli"
+        return None
+
+    def _normalize_absent_periods_for_teacher(
+        self,
+        teacher_id: str,
+        day_name: str,
+        raw_periods: Optional[Iterable[int]]
+    ) -> Optional[Set[int]]:
+        """
+        Öğretmenin o günkü dolu dersleriyle karşılaştırarak yokluk kümesini normalize eder.
+        Tüm dolu dersleri kapsıyorsa (veya raw_periods None ise) tam gün yokluk (None) döner.
+        """
+        if raw_periods is None:
+            return None
+        period_set = {int(p) for p in raw_periods}
+        if not period_set:
+            return set()
+        busy_periods = {
+            l.period for l in self.get_teacher_schedule(teacher_id, day_name)
+            if not l.is_free
+        }
+        if not busy_periods or busy_periods.issubset(period_set):
+            return None
+        return period_set
+
+    def _build_absent_periods_map(
+        self,
+        day_name: str,
+        date_str: Optional[str] = None,
+        exclude_teacher_ids: Optional[Iterable[str]] = None,
+        active_substitutions: Optional[List[SubstitutionAssignment]] = None,
+        absent_periods_by_teacher: Optional[Dict[str, Optional[Iterable[int]]]] = None
+    ) -> Dict[str, Optional[Set[int]]]:
+        """
+        Her gelmeyen öğretmen için yok olduğu ders saatlerini (kısmi yoklukta Set[int],
+        tam gün yoklukta None) haritalar.
+        """
+        absent_map: Dict[str, Optional[Set[int]]] = {}
+        explicit_keys: Set[str] = set()
+
+        if absent_periods_by_teacher:
+            for tid, raw_p in absent_periods_by_teacher.items():
+                if not tid:
+                    continue
+                explicit_keys.add(tid)
+                absent_map[tid] = self._normalize_absent_periods_for_teacher(tid, day_name, raw_p)
+
+        active_subs_periods: Dict[str, Set[int]] = defaultdict(set)
+        if active_substitutions:
+            for s in active_substitutions:
+                if s.absent_teacher_id and s.absent_teacher_id not in explicit_keys:
+                    active_subs_periods[s.absent_teacher_id].add(s.period)
+
+        db_subs_periods: Dict[str, Set[int]] = defaultdict(set)
+        db_att_records: Dict[str, Any] = {}
+        if date_str:
+            for s in self.db.get_substitutions_for_date(date_str):
+                if s.absent_teacher_id and s.absent_teacher_id not in explicit_keys:
+                    db_subs_periods[s.absent_teacher_id].add(s.period)
+            for r in self.db.get_attendance_records(date_str=date_str):
+                if r.teacher_id and r.teacher_id not in explicit_keys:
+                    db_att_records[r.teacher_id] = r
+
+        discovered_ids = set(active_subs_periods.keys()) | set(db_subs_periods.keys()) | set(db_att_records.keys())
+        for tid in discovered_ids:
+            if tid in active_subs_periods:
+                absent_map[tid] = self._normalize_absent_periods_for_teacher(
+                    tid, day_name, active_subs_periods[tid]
+                )
+            elif tid in db_subs_periods:
+                absent_map[tid] = self._normalize_absent_periods_for_teacher(
+                    tid, day_name, db_subs_periods[tid]
+                )
+            elif tid in db_att_records:
+                parsed = parse_absent_periods_str(db_att_records[tid].periods_missed)
+                absent_map[tid] = self._normalize_absent_periods_for_teacher(tid, day_name, parsed)
+
+        if exclude_teacher_ids:
+            for tid in exclude_teacher_ids:
+                if tid and tid not in absent_map:
+                    absent_map[tid] = None
+
+        return absent_map
+
+    @staticmethod
+    def _is_teacher_absent_at_period(
+        absent_map: Dict[str, Optional[Set[int]]],
+        teacher_id: str,
+        period: int
+    ) -> bool:
+        if teacher_id not in absent_map:
+            return False
+        p_set = absent_map[teacher_id]
+        if p_set is None:
+            return True
+        return period in p_set
+
+    def _get_effective_free_periods(
+        self,
+        teacher_id: str,
+        day_name: str,
+        is_duty: bool,
+        absent_periods: Optional[Set[int]]
+    ) -> List[int]:
+        """Kısmi devamsızlığı olan bir öğretmenin okulda bulunduğu boş ders saatlerini döndürür."""
+        if absent_periods is None:
+            return []
+        abs_set = set(absent_periods)
+        if is_duty:
+            return [
+                p for p in self.get_teacher_free_periods(teacher_id, day_name, is_duty=True)
+                if p not in abs_set
+            ]
+        lessons = self.db.get_teacher_lessons(teacher_id, day_name)
+        busy_periods = sorted([l.period for l in lessons if not l.is_free])
+        busy_set = set(busy_periods)
+        attended_busy = [p for p in busy_periods if p not in abs_set]
+        if not attended_busy:
+            return []
+        first_p = attended_busy[0]
+        last_p = attended_busy[-1]
+        return [p for p in range(first_p, last_p + 1) if p not in busy_set and p not in abs_set]
+
     def find_candidates_for_period(
         self,
         week_start: str,
@@ -742,31 +893,28 @@ class SubstitutionService:
         absent_teacher_branch: str = "",
         date_str: Optional[str] = None,
         exclude_teacher_ids: Optional[List[str]] = None,
-        active_substitutions: Optional[List[SubstitutionAssignment]] = None
+        active_substitutions: Optional[List[SubstitutionAssignment]] = None,
+        absent_periods_by_teacher: Optional[Dict[str, Optional[Iterable[int]]]] = None
     ) -> List[Dict[str, Any]]:
         """
         Belirli bir ders saati için görevlendirilebilecek nöbetçi öğretmenleri listeler.
         Birden fazla gelmeyen öğretmen durumunda:
-        1. Kendisi de bugün gelmeyen/izinli olan nöbetçileri tespit eder ve havuzdan çıkarır.
+        1. Kendisi de bugün (veya bu saatte kısmi) gelmeyen/izinli olan nöbetçileri işaretler.
         2. Aynı ders saatinde başka bir sınıfa atanmış nöbetçileri 'Çakışma Var' olarak işaretler.
         """
         duty_info_list = self.get_day_duty_teachers(week_start, day_name)
         candidates = []
 
-        # Tüm gelmeyen öğretmenleri topla (kendisi gelmeyen nöbetçiler ikame yapamaz)
-        all_absent_ids = set()
-        if absent_teacher_id:
-            all_absent_ids.add(absent_teacher_id)
-        if exclude_teacher_ids:
-            all_absent_ids.update(exclude_teacher_ids)
-        if date_str:
-            for s in self.db.get_substitutions_for_date(date_str):
-                all_absent_ids.add(s.absent_teacher_id)
-            for r in self.db.get_attendance_records(date_str=date_str):
-                all_absent_ids.add(r.teacher_id)
-        if active_substitutions:
-            for s in active_substitutions:
-                all_absent_ids.add(s.absent_teacher_id)
+        # Tüm gelmeyen öğretmenlerin yok oldukları saatleri belirle
+        absent_map = self._build_absent_periods_map(
+            day_name=day_name,
+            date_str=date_str,
+            exclude_teacher_ids=exclude_teacher_ids,
+            active_substitutions=active_substitutions,
+            absent_periods_by_teacher=absent_periods_by_teacher
+        )
+        if absent_teacher_id and absent_teacher_id not in absent_map:
+            absent_map[absent_teacher_id] = None
 
         # Bu ders saatinde başka bir sınıfa atanmış olan nöbetçileri haritala
         assigned_elsewhere: Dict[str, str] = {}
@@ -792,7 +940,7 @@ class SubstitutionService:
             if teacher.id == absent_teacher_id:
                 continue
 
-            is_self_absent = teacher.id in all_absent_ids
+            is_self_absent = self._is_teacher_absent_at_period(absent_map, teacher.id, period)
             has_period_conflict = teacher.id in assigned_elsewhere
 
             lessons = self.get_teacher_schedule(teacher.id, day_name)
@@ -801,7 +949,12 @@ class SubstitutionService:
 
             if is_self_absent:
                 is_free = False
-                lesson_desc = "⛔ [BUGÜN GELMEDİ (İzinli/Raporlu)]"
+                is_full_day = absent_map.get(teacher.id) is None
+                lesson_desc = (
+                    "⛔ [BUGÜN GELMEDİ (İzinli/Raporlu)]"
+                    if is_full_day
+                    else "⛔ [BU SAATTE YOK (Kısmi İzinli/Görevli)]"
+                )
             elif has_period_conflict:
                 is_free = False
                 lesson_desc = f"⚠️ [Başka Derse Atandı: {assigned_elsewhere[teacher.id]}]"
@@ -814,6 +967,11 @@ class SubstitutionService:
                 lesson_desc = f"BOŞ (Nöbetçi - {loc_name})"
 
             is_branch_match = is_same_branch(teacher.branch, absent_teacher_branch) if absent_teacher_branch else False
+            eff_free = (
+                self._get_effective_free_periods(teacher.id, day_name, True, absent_map[teacher.id])
+                if teacher.id in absent_map
+                else item["free_periods"]
+            )
 
             candidates.append({
                 "teacher": teacher,
@@ -822,7 +980,7 @@ class SubstitutionService:
                 "is_free": is_free,
                 "is_branch_match": is_branch_match,
                 "lesson_desc": lesson_desc,
-                "free_periods": item["free_periods"],
+                "free_periods": eff_free,
                 "is_absent": is_self_absent,
                 "has_conflict": has_period_conflict
             })
@@ -837,28 +995,41 @@ class SubstitutionService:
         ]
 
         for teacher in other_teachers:
-            is_self_absent = teacher.id in all_absent_ids
+            is_self_absent = self._is_teacher_absent_at_period(absent_map, teacher.id, period)
             has_period_conflict = teacher.id in assigned_elsewhere
 
             lessons = self.get_teacher_schedule(teacher.id, day_name)
             busy_periods = sorted([l.period for l in lessons if not l.is_free])
-            free_periods = self.get_teacher_free_periods(teacher.id, day_name, is_duty=False)
+            if teacher.id in absent_map:
+                free_periods = self._get_effective_free_periods(
+                    teacher.id, day_name, False, absent_map[teacher.id]
+                )
+                abs_set = absent_map[teacher.id]
+                window_periods = sorted([p for p in busy_periods if p not in abs_set]) if abs_set is not None else []
+            else:
+                free_periods = self.get_teacher_free_periods(teacher.id, day_name, is_duty=False)
+                window_periods = busy_periods
 
             if is_self_absent:
                 is_free = False
-                lesson_desc = "⛔ [BUGÜN GELMEDİ (İzinli/Raporlu)]"
+                is_full_day = absent_map.get(teacher.id) is None
+                lesson_desc = (
+                    "⛔ [BUGÜN GELMEDİ (İzinli/Raporlu)]"
+                    if is_full_day
+                    else "⛔ [BU SAATTE YOK (Kısmi İzinli/Görevli)]"
+                )
             elif has_period_conflict:
                 is_free = False
                 lesson_desc = f"⚠️ [Başka Derse Atandı: {assigned_elsewhere[teacher.id]}]"
-            elif not busy_periods:
+            elif not window_periods:
                 is_free = False
                 lesson_desc = "⚪ [Bugün Okulda Dersi Yok (Okulda Değil)]"
-            elif period < busy_periods[0]:
+            elif period < window_periods[0]:
                 is_free = False
-                lesson_desc = f"⚪ [Dersi {busy_periods[0]}. Saatte Başlıyor (Henüz Gelmedi)]"
-            elif period > busy_periods[-1]:
+                lesson_desc = f"⚪ [Dersi {window_periods[0]}. Saatte Başlıyor (Henüz Gelmedi)]"
+            elif period > window_periods[-1]:
                 is_free = False
-                lesson_desc = f"⚪ [Dersi {busy_periods[-1]}. Saatte Bitti (Okuldan Ayrıldı)]"
+                lesson_desc = f"⚪ [Dersi {window_periods[-1]}. Saatte Bitti (Okuldan Ayrıldı)]"
             elif period in busy_periods:
                 lesson_at_period = next((l for l in lessons if l.period == period), None)
                 c_name = lesson_at_period.class_name if lesson_at_period else ""
@@ -922,7 +1093,9 @@ class SubstitutionService:
         active_substitutions: Optional[List[SubstitutionAssignment]] = None,
         allow_branch_peers_ek_ders: bool = True,
         assign_tandem_for_unassigned: bool = False,
-        absent_status: Optional[str] = None
+        absent_status: Optional[str] = None,
+        absent_periods: Optional[Iterable[int]] = None,
+        absent_periods_by_teacher: Optional[Dict[str, Optional[Iterable[int]]]] = None
     ) -> List[SubstitutionAssignment]:
         """
         Gelmeyen öğretmenin dolu derslerini boş nöbetçiler ve okuldaki boş branşdaş öğretmenlerle eşleştirir:
@@ -945,33 +1118,63 @@ class SubstitutionService:
 
         absent_lessons = self.get_teacher_schedule(absent_teacher_id, day_name)
         busy_lessons = [l for l in absent_lessons if not l.is_free]
+        if absent_periods is not None:
+            target_periods = {int(p) for p in absent_periods}
+            busy_lessons = [l for l in busy_lessons if l.period in target_periods]
+        elif (
+            absent_periods_by_teacher
+            and absent_teacher_id in absent_periods_by_teacher
+            and absent_periods_by_teacher[absent_teacher_id] is not None
+        ):
+            target_periods = {int(p) for p in absent_periods_by_teacher[absent_teacher_id]}
+            busy_lessons = [l for l in busy_lessons if l.period in target_periods]
+
         if not busy_lessons:
             return []
 
-        # Bugün gelmeyen TÜM öğretmenleri belirle
-        all_absent_ids = {absent_teacher_id}
-        if exclude_teacher_ids:
-            all_absent_ids.update(exclude_teacher_ids)
-        if active_substitutions:
-            all_absent_ids.update(s.absent_teacher_id for s in active_substitutions)
-        for s in self.db.get_substitutions_for_date(date_str):
-            all_absent_ids.add(s.absent_teacher_id)
-        for r in self.db.get_attendance_records(date_str=date_str):
-            all_absent_ids.add(r.teacher_id)
+        # Bugün gelmeyen öğretmenlerin tam/kısmi yokluk haritasını oluştur
+        merged_absent_periods: Dict[str, Optional[Iterable[int]]] = dict(absent_periods_by_teacher or {})
+        if absent_periods is not None:
+            merged_absent_periods[absent_teacher_id] = set(absent_periods)
+        elif absent_teacher_id not in merged_absent_periods:
+            merged_absent_periods[absent_teacher_id] = None
+
+        absent_map = self._build_absent_periods_map(
+            day_name=day_name,
+            date_str=date_str,
+            exclude_teacher_ids=exclude_teacher_ids,
+            active_substitutions=active_substitutions,
+            absent_periods_by_teacher=merged_absent_periods
+        )
+        full_absent_ids = {tid for tid, p_set in absent_map.items() if p_set is None}
+        full_absent_ids.add(absent_teacher_id)
 
         duty_info_list = self.get_day_duty_teachers(resolved_week, day_name)
-        # Nöbetçi havuzundan kendisi de gelmeyen öğretmenleri tamamen çıkar!
-        duty_candidates = [d for d in duty_info_list if d["teacher"].id not in all_absent_ids]
+        # Nöbetçi havuzundan tam gün gelmeyenleri çıkar; kısmi yok olanların boş saatlerini güncelle
+        duty_candidates = []
+        for d in duty_info_list:
+            tid = d["teacher"].id
+            if tid in full_absent_ids:
+                continue
+            if tid in absent_map:
+                eff_free = self._get_effective_free_periods(tid, day_name, True, absent_map[tid])
+                duty_candidates.append({**d, "free_periods": eff_free})
+            else:
+                duty_candidates.append(d)
         duty_teacher_ids = {d["teacher"].id for d in duty_info_list}
 
-        # Okuldaki diğer aktif öğretmenler (nöbetçi olmayanlar ve gelmeyenler hariç)
+        # Okuldaki diğer aktif öğretmenler (nöbetçi olmayanlar ve tam gün gelmeyenler hariç)
         all_teachers = self.db.get_teachers(active_only=True)
         school_candidates = [
             t for t in all_teachers
-            if t.id not in duty_teacher_ids and t.id not in all_absent_ids
+            if t.id not in duty_teacher_ids and t.id not in full_absent_ids
         ]
         school_free_periods: Dict[str, List[int]] = {
-            t.id: self.get_teacher_free_periods(t.id, day_name, is_duty=False)
+            t.id: (
+                self._get_effective_free_periods(t.id, day_name, False, absent_map[t.id])
+                if t.id in absent_map
+                else self.get_teacher_free_periods(t.id, day_name, is_duty=False)
+            )
             for t in school_candidates
         }
 
@@ -1066,7 +1269,9 @@ class SubstitutionService:
                 if not chosen:
                     fallback_duty = [
                         d["teacher"] for d in duty_candidates
-                        if d["teacher"].id not in already_assigned_here and d["teacher"].id not in duty_assigned_at_period[p]
+                        if d["teacher"].id not in already_assigned_here
+                        and d["teacher"].id not in duty_assigned_at_period[p]
+                        and not self._is_teacher_absent_at_period(absent_map, d["teacher"].id, p)
                     ]
                     if fallback_duty:
                         fallback_duty.sort(key=lambda t: (teacher_assigned_today.get(t.id, 0), t.name))
@@ -1105,7 +1310,7 @@ class SubstitutionService:
                 free_pers = d_info["free_periods"]
                 for lesson in sorted(busy_lessons, key=lambda l: l.period):
                     p = lesson.period
-                    if p in free_pers and u_teach.id not in duty_assigned_at_period[p]:
+                    if p in free_pers and u_teach.id not in duty_assigned_at_period[p] and not self._is_teacher_absent_at_period(absent_map, u_teach.id, p):
                         current_items = period_assignments.get(p, [])
                         if current_items and len(current_items) == 1 and current_items[0][0].id != u_teach.id:
                             prim_t = current_items[0][0]
@@ -1157,11 +1362,12 @@ class SubstitutionService:
         teachers_per_lesson: int = 1,
         allow_branch_peers_ek_ders: bool = True,
         assign_tandem_for_unassigned: bool = False,
-        absent_statuses: Optional[Dict[str, str]] = None
+        absent_statuses: Optional[Dict[str, str]] = None,
+        absent_periods_by_teacher: Optional[Dict[str, Optional[Iterable[int]]]] = None
     ) -> Dict[str, List[SubstitutionAssignment]]:
         """
         Birden fazla gelmeyen öğretmenin derslerini tek bir küresel adalet optimizasyonuyla dağıtır.
-        - Tüm gelmeyen öğretmenleri nöbetçi havuzundan muaf tutar.
+        - Tam gün gelmeyen öğretmenleri nöbetçi havuzundan muaf tutar; kısmi yok olanları yalnızca yok oldukları saatlerde hariç tutar.
         - Hiçbir nöbetçiyi aynı saatte iki farklı sınıfa çakıştırmaz.
         - 1. Katman: O günün boş nöbetçileri (aynı branş öncelikli).
         - 2. Katman: Nöbetçiler o saatte doluysa, SADECE o saatte boş olan AYNI BRANŞTAKİ okul öğretmenleri ek ders teklifi olarak atanır (Görevli-izinliler hariç).
@@ -1169,35 +1375,59 @@ class SubstitutionService:
         """
         resolved_week = self._ensure_week_start(date_str if date_str else week_start)
         teachers = {t.id: t for t in self.db.get_teachers()}
-        all_absent_ids = set(absent_teacher_ids)
         att_status_map: Dict[str, str] = {}
         # Attendance kayıtlarındaki diğer gelmeyenleri ve devamsızlık nedenlerini topla
         for r in self.db.get_attendance_records(date_str=date_str):
-            all_absent_ids.add(r.teacher_id)
             att_status_map[r.teacher_id] = r.status
         if absent_statuses:
             att_status_map.update(absent_statuses)
 
+        merged_absent_periods: Dict[str, Optional[Iterable[int]]] = dict(absent_periods_by_teacher or {})
+        for a_id in absent_teacher_ids:
+            if a_id not in merged_absent_periods:
+                merged_absent_periods[a_id] = None
+
+        absent_map = self._build_absent_periods_map(
+            day_name=day_name,
+            date_str=date_str,
+            exclude_teacher_ids=absent_teacher_ids,
+            absent_periods_by_teacher=merged_absent_periods
+        )
+        full_absent_ids = {tid for tid, p_set in absent_map.items() if p_set is None}
+
         duty_info_list = self.get_day_duty_teachers(resolved_week, day_name)
-        # Nöbetçi havuzundan gelmeyen öğretmenleri tamamen ayıkla!
-        duty_candidates = [d for d in duty_info_list if d["teacher"].id not in all_absent_ids]
+        # Nöbetçi havuzundan tam gün gelmeyenleri çıkar; kısmi yok olanların boş saatlerini güncelle
+        duty_candidates = []
+        for d in duty_info_list:
+            tid = d["teacher"].id
+            if tid in full_absent_ids:
+                continue
+            if tid in absent_map:
+                eff_free = self._get_effective_free_periods(tid, day_name, True, absent_map[tid])
+                duty_candidates.append({**d, "free_periods": eff_free})
+            else:
+                duty_candidates.append(d)
         duty_teacher_ids = {d["teacher"].id for d in duty_info_list}
 
-        # Okuldaki diğer aktif öğretmenler (nöbetçi olmayanlar ve gelmeyenler hariç)
+        # Okuldaki diğer aktif öğretmenler (nöbetçi olmayanlar ve tam gün gelmeyenler hariç)
         all_teachers = self.db.get_teachers(active_only=True)
         school_candidates = [
             t for t in all_teachers
-            if t.id not in duty_teacher_ids and t.id not in all_absent_ids
+            if t.id not in duty_teacher_ids and t.id not in full_absent_ids
         ]
         school_free_periods: Dict[str, List[int]] = {
-            t.id: self.get_teacher_free_periods(t.id, day_name, is_duty=False)
+            t.id: (
+                self._get_effective_free_periods(t.id, day_name, False, absent_map[t.id])
+                if t.id in absent_map
+                else self.get_teacher_free_periods(t.id, day_name, is_duty=False)
+            )
             for t in school_candidates
         }
 
         teacher_assigned_today: Dict[str, int] = defaultdict(int)
         duty_assigned_at_period: Dict[int, Set[str]] = defaultdict(set)
 
-        # Tüm gelmeyen öğretmenlerin dolu derslerini topla
+        # Tüm gelmeyen öğretmenlerin dolu derslerini topla (kısmi yoklukta yalnızca seçili saatler)
         all_tasks: List[Dict[str, Any]] = []
         for a_id in absent_teacher_ids:
             a_teacher = teachers.get(a_id)
@@ -1205,6 +1435,9 @@ class SubstitutionService:
                 continue
             lessons = self.get_teacher_schedule(a_id, day_name)
             busy_lessons = [l for l in lessons if not l.is_free]
+            if absent_periods_by_teacher and a_id in absent_periods_by_teacher and absent_periods_by_teacher[a_id] is not None:
+                target_periods = {int(p) for p in absent_periods_by_teacher[a_id]}
+                busy_lessons = [l for l in busy_lessons if l.period in target_periods]
             for l in busy_lessons:
                 all_tasks.append({
                     "absent_id": a_id,
@@ -1243,7 +1476,10 @@ class SubstitutionService:
             # Bu saatte boşta olan VE bu saatte başka bir göreve verilmemiş nöbetçiler
             eligible_duty = [
                 d["teacher"] for d in duty_candidates
-                if p in d["free_periods"] and d["teacher"].id not in duty_assigned_at_period[p]
+                if d["teacher"].id != a_teacher.id
+                and p in d["free_periods"]
+                and d["teacher"].id not in duty_assigned_at_period[p]
+                and not self._is_teacher_absent_at_period(absent_map, d["teacher"].id, p)
             ]
 
             assigned_teachers: List[Tuple[Teacher, int]] = []
@@ -1270,9 +1506,11 @@ class SubstitutionService:
             if can_offer_peer and len(assigned_teachers) < teachers_per_lesson:
                 school_eligible = [
                     t for t in school_candidates
-                    if p in school_free_periods.get(t.id, [])
+                    if t.id != a_teacher.id
+                    and p in school_free_periods.get(t.id, [])
                     and t.id not in duty_assigned_at_period[p]
                     and t.id not in [at[0].id for at in assigned_teachers]
+                    and not self._is_teacher_absent_at_period(absent_map, t.id, p)
                     and is_same_branch(t.branch, a_teacher.branch)
                 ]
                 while len(assigned_teachers) < teachers_per_lesson and school_eligible:
@@ -1290,8 +1528,10 @@ class SubstitutionService:
             if len(assigned_teachers) < teachers_per_lesson:
                 fallback_duty = [
                     d["teacher"] for d in duty_candidates
-                    if d["teacher"].id not in duty_assigned_at_period[p]
+                    if d["teacher"].id != a_teacher.id
+                    and d["teacher"].id not in duty_assigned_at_period[p]
                     and d["teacher"].id not in [at[0].id for at in assigned_teachers]
+                    and not self._is_teacher_absent_at_period(absent_map, d["teacher"].id, p)
                 ]
                 while len(assigned_teachers) < teachers_per_lesson and fallback_duty:
                     fallback_duty.sort(key=lambda t: (teacher_assigned_today.get(t.id, 0), t.name))
@@ -1352,9 +1592,13 @@ class SubstitutionService:
                 for a_id in absent_teacher_ids:
                     if teacher_assigned_today.get(u_teach.id, 0) > 0:
                         break
+                    if a_id == u_teach.id:
+                        continue
                     sub_list = results_by_teacher.get(a_id, [])
                     for p in free_pers:
                         if u_teach.id in duty_assigned_at_period[p]:
+                            continue
+                        if self._is_teacher_absent_at_period(absent_map, u_teach.id, p):
                             continue
                         current_p_subs = [s for s in sub_list if s.period == p and s.duty_teacher_id]
                         if len(current_p_subs) == 1 and current_p_subs[0].duty_teacher_id != u_teach.id:
@@ -1388,7 +1632,8 @@ class SubstitutionService:
         day_name: str,
         assignments: List[SubstitutionAssignment],
         week_start: str,
-        absent_teacher_ids: Optional[List[str]] = None
+        absent_teacher_ids: Optional[List[str]] = None,
+        absent_periods_by_teacher: Optional[Dict[str, Optional[Iterable[int]]]] = None
     ) -> SubstitutionFairnessReport:
         """
         Günün ikame görevlendirmelerinin adalet, denge ve kural uyum karnesini hesaplar.
@@ -1396,15 +1641,26 @@ class SubstitutionService:
         """
         resolved_week = self._ensure_week_start(date_str if date_str else week_start)
         teachers = {t.id: t for t in self.db.get_teachers()}
-        all_absent_ids = set(absent_teacher_ids or [])
-        for r in self.db.get_attendance_records(date_str=date_str):
-            all_absent_ids.add(r.teacher_id)
-        for s in assignments:
-            if s.absent_teacher_id:
-                all_absent_ids.add(s.absent_teacher_id)
+        absent_map = self._build_absent_periods_map(
+            day_name=day_name,
+            date_str=date_str,
+            exclude_teacher_ids=absent_teacher_ids,
+            active_substitutions=assignments,
+            absent_periods_by_teacher=absent_periods_by_teacher
+        )
+        full_absent_ids = {tid for tid, p_set in absent_map.items() if p_set is None}
 
         duty_info_list = self.get_day_duty_teachers(resolved_week, day_name)
-        duty_candidates = [d for d in duty_info_list if d["teacher"].id not in all_absent_ids]
+        duty_candidates = []
+        for d in duty_info_list:
+            tid = d["teacher"].id
+            if tid in full_absent_ids:
+                continue
+            if tid in absent_map:
+                eff_free = self._get_effective_free_periods(tid, day_name, True, absent_map[tid])
+                duty_candidates.append({**d, "free_periods": eff_free})
+            else:
+                duty_candidates.append(d)
 
         teacher_counts: Dict[str, int] = {d["teacher"].id: 0 for d in duty_candidates}
         for s in assignments:
@@ -1671,8 +1927,9 @@ class SubstitutionService:
             for s in subs:
                 duty_t = teachers.get(s.duty_teacher_id) if s.duty_teacher_id else None
                 if duty_t:
+                    eff_status = self._resolve_effective_absent_status(s, resolved_status)
                     is_ek, _ = is_substitution_ek_ders_eligible(
-                        s.is_ek_ders, duty_t.branch, absent_teacher.branch, resolved_status
+                        s.is_ek_ders, duty_t.branch, absent_teacher.branch, eff_status
                     )
                     ek_tag = "<br/>&nbsp;&nbsp;<font color='#1D4ED8'><b>[Ek Ders Hak Eder - Branş Öğretmeni]</b></font>" if is_ek else ""
                     t_str = f"• <b>{duty_t.name}</b>{ek_tag}" if len(subs) > 1 else f"<b>{duty_t.name}</b>{ek_tag}"
@@ -1788,8 +2045,9 @@ class SubstitutionService:
             for s in subs:
                 duty_t = teachers.get(s.duty_teacher_id) if s.duty_teacher_id else None
                 if duty_t:
+                    eff_status = self._resolve_effective_absent_status(s, resolved_status)
                     is_ek, _ = is_substitution_ek_ders_eligible(
-                        s.is_ek_ders, duty_t.branch, absent_teacher.branch, resolved_status
+                        s.is_ek_ders, duty_t.branch, absent_teacher.branch, eff_status
                     )
                     ek_badge = " <span style='background:#dbeafe; color:#1e40af; font-size:10px; padding:2px 6px; border-radius:3px; font-weight:bold;'>⭐ Ek Ders Hak Eder (Branş)</span>" if is_ek else ""
                     t_str = f"• {duty_t.name}{ek_badge}" if len(subs) > 1 else f"{duty_t.name}{ek_badge}"
@@ -1976,7 +2234,8 @@ class SubstitutionService:
         output_path: str,
         date_str: str,
         day_name: str,
-        assignments: List[SubstitutionAssignment]
+        assignments: List[SubstitutionAssignment],
+        absent_statuses: Optional[Dict[str, str]] = None
     ) -> str:
         """
         O güne ait TÜM gelmeyen öğretmenlerin ikamelerini tek bir resmi günlük çarşaf PDF belgesinde toplar.
@@ -2085,6 +2344,8 @@ class SubstitutionService:
 
         period_times = self.get_period_times()
         att_status_map = {r.teacher_id: r.status for r in self.db.get_attendance_records(date_str=date_str)}
+        if absent_statuses:
+            att_status_map.update(absent_statuses)
         for subs in grouped_assignments:
             first = subs[0]
             time_interval = period_times.get(first.period, "")
@@ -2102,11 +2363,14 @@ class SubstitutionService:
                 for s in valid_subs:
                     duty_t = teachers.get(s.duty_teacher_id)
                     if duty_t:
+                        eff_status = self._resolve_effective_absent_status(
+                            s, att_status_map.get(s.absent_teacher_id)
+                        )
                         is_ek, _ = is_substitution_ek_ders_eligible(
                             s.is_ek_ders,
                             duty_t.branch,
                             absent_t.branch if absent_t else "",
-                            att_status_map.get(s.absent_teacher_id)
+                            eff_status
                         )
                         ek_tag = "<br/><font size='7' color='#1D4ED8'><b>[Ek Ders (Branş)]</b></font>" if is_ek else ""
                         t_line = f"• <b>{duty_t.name}</b>{ek_tag}" if is_multi else f"<b>{duty_t.name}</b>{ek_tag}"
@@ -2185,7 +2449,8 @@ class SubstitutionService:
         output_path: str,
         date_str: str,
         day_name: str,
-        assignments: List[SubstitutionAssignment]
+        assignments: List[SubstitutionAssignment],
+        absent_statuses: Optional[Dict[str, str]] = None
     ) -> str:
         """
         O güne ait TÜM gelmeyen öğretmenlerin ikamelerini tek bir HTML sayfasında yazdırılabilir formatta üretir.
@@ -2212,6 +2477,8 @@ class SubstitutionService:
         rows_html = ""
         period_times = self.get_period_times()
         att_status_map = {r.teacher_id: r.status for r in self.db.get_attendance_records(date_str=date_str)}
+        if absent_statuses:
+            att_status_map.update(absent_statuses)
         for subs in grouped_assignments:
             first = subs[0]
             time_interval = period_times.get(first.period, "")
@@ -2229,11 +2496,14 @@ class SubstitutionService:
                 for s in valid_subs:
                     duty_t = teachers.get(s.duty_teacher_id)
                     if duty_t:
+                        eff_status = self._resolve_effective_absent_status(
+                            s, att_status_map.get(s.absent_teacher_id)
+                        )
                         is_ek, _ = is_substitution_ek_ders_eligible(
                             s.is_ek_ders,
                             duty_t.branch,
                             absent_t.branch if absent_t else "",
-                            att_status_map.get(s.absent_teacher_id)
+                            eff_status
                         )
                         ek_badge = " <span style='background:#dbeafe; color:#1e40af; font-size:10px; padding:2px 5px; border-radius:3px; font-weight:bold;'>⭐ Ek Ders</span>" if is_ek else ""
                         t_line = f"• <b>{duty_t.name}</b>{ek_badge}" if is_multi else f"<b>{duty_t.name}</b>{ek_badge}"

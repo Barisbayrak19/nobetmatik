@@ -24,7 +24,8 @@ from core.models import (
 from core.database import Database
 from logic.substitution_service import (
     SubstitutionService, PERIOD_TIMES, is_same_branch,
-    is_official_duty_status, is_substitution_ek_ders_eligible
+    is_official_duty_status, is_substitution_ek_ders_eligible,
+    parse_absent_periods_str
 )
 from core.logger import logger
 import ui.theme as theme
@@ -79,6 +80,11 @@ class SubstitutionView(ctk.CTkFrame):
         self.absent_teachers: List[Teacher] = []
         self.active_teacher_id: Optional[str] = None
         self.teacher_absence_status: Dict[str, str] = {}
+        # teacher_id -> yok olduğu ders saatleri (None = tüm dolu dersler / tam gün)
+        self.teacher_absent_periods: Dict[str, Optional[Set[int]]] = {}
+        self._removed_absent_ids: Set[str] = set()
+        self.active_status_var = tk.StringVar(value="Raporlu")
+        self._pill_buttons: Dict[str, ctk.CTkButton] = {}
         # teacher_id -> list of SubstitutionAssignment (in-memory)
         self.assignments_cache: Dict[str, List[SubstitutionAssignment]] = {}
 
@@ -459,14 +465,78 @@ class SubstitutionView(ctk.CTkFrame):
         )
         self.table_container.pack(fill="both", expand=True, padx=16, pady=(2, 4))
 
-        # Container Header
+        # Container Header Bar (Başlık + Seçili Öğretmen Durum/Ders Kontrolü)
+        self.table_header_bar = ctk.CTkFrame(self.table_container, fg_color="transparent")
+        self.table_header_bar.pack(fill="x", padx=14, pady=(8, 4))
+
         self.lbl_table_header = ctk.CTkLabel(
-            self.table_container,
+            self.table_header_bar,
             text="Seçili Gelmeyen Öğretmenin Dersleri ve İkameleri",
             font=(FONT_FAMILY, 12, "bold"),
             text_color=theme.tok("text_primary")
         )
-        self.lbl_table_header.pack(anchor="w", padx=14, pady=(8, 4))
+        self.lbl_table_header.pack(side="left", anchor="w")
+
+        self.f_active_teacher_controls = ctk.CTkFrame(self.table_header_bar, fg_color="transparent")
+
+        self.lbl_active_status_cap = ctk.CTkLabel(
+            self.f_active_teacher_controls,
+            text="Durum:",
+            font=(FONT_FAMILY, 10, "bold"),
+            text_color=theme.tok("text_primary")
+        )
+        self.lbl_active_status_cap.pack(side="left", padx=(0, 4))
+
+        self.cb_active_status = ttk.Combobox(
+            self.f_active_teacher_controls,
+            textvariable=self.active_status_var,
+            values=["Raporlu", "İzinli", "Sevkli", "Görevli", "Mazeretli"],
+            state="readonly",
+            width=10,
+            font=(FONT_FAMILY, 9)
+        )
+        self.cb_active_status.pack(side="left", padx=(0, 10), ipady=1)
+        self.cb_active_status.bind("<<ComboboxSelected>>", lambda e: self._on_active_status_changed())
+
+        self.lbl_period_summary = ctk.CTkLabel(
+            self.f_active_teacher_controls,
+            text="",
+            font=(FONT_FAMILY, 10, "bold"),
+            text_color=theme.tok("accent_soft_text")
+        )
+        self.lbl_period_summary.pack(side="left", padx=(0, 8))
+
+        self.btn_select_all_periods = ctk.CTkButton(
+            self.f_active_teacher_controls,
+            text="Tüm Dersler",
+            font=(FONT_FAMILY, 9, "bold"),
+            fg_color=theme.tok("surface_subtle"),
+            hover_color=theme.tok("surface_hover"),
+            text_color=theme.tok("text_primary"),
+            border_width=1,
+            border_color=theme.tok("border"),
+            width=82,
+            height=24,
+            corner_radius=6,
+            command=self._select_all_periods_for_active
+        )
+        self.btn_select_all_periods.pack(side="left", padx=(0, 4))
+
+        self.btn_clear_all_periods = ctk.CTkButton(
+            self.f_active_teacher_controls,
+            text="Temizle",
+            font=(FONT_FAMILY, 9, "bold"),
+            fg_color=theme.tok("surface_subtle"),
+            hover_color=theme.tok("surface_hover"),
+            text_color=theme.tok("text_primary"),
+            border_width=1,
+            border_color=theme.tok("border"),
+            width=64,
+            height=24,
+            corner_radius=6,
+            command=self._clear_all_periods_for_active
+        )
+        self.btn_clear_all_periods.pack(side="left")
 
         self.scroll_content = ctk.CTkScrollableFrame(self.table_container, fg_color="transparent")
         self.scroll_content.pack(fill="both", expand=True, padx=8, pady=(0, 6))
@@ -521,9 +591,19 @@ class SubstitutionView(ctk.CTkFrame):
             self.lbl_top_desc.configure(text_color=muted)
         if hasattr(self, "control_card"):
             self.control_card.configure(fg_color=surf, border_color=bdr)
-        for lbl_attr in ("lbl_date_cap", "lbl_day_cap", "lbl_abs_cap", "lbl_reason_cap", "lbl_cnt_cap", "lbl_table_header"):
+        for lbl_attr in ("lbl_date_cap", "lbl_day_cap", "lbl_abs_cap", "lbl_reason_cap", "lbl_cnt_cap", "lbl_table_header", "lbl_active_status_cap"):
             if hasattr(self, lbl_attr):
                 getattr(self, lbl_attr).configure(text_color=txt)
+        if hasattr(self, "lbl_period_summary"):
+            self.lbl_period_summary.configure(text_color=theme.tok("accent_soft_text"))
+        for btn_attr in ("btn_select_all_periods", "btn_clear_all_periods"):
+            if hasattr(self, btn_attr):
+                getattr(self, btn_attr).configure(
+                    fg_color=sub,
+                    hover_color=hov,
+                    text_color=txt,
+                    border_color=bdr
+                )
         for chk_attr in ("chk_branch", "chk_tandem"):
             if hasattr(self, chk_attr):
                 getattr(self, chk_attr).configure(text_color=txt)
@@ -577,6 +657,77 @@ class SubstitutionView(ctk.CTkFrame):
             self.cb_add_teacher.configure(values=["— Öğretmen Seçin —"] + teacher_names)
         self._on_date_changed()
 
+    # --- Kısmi / Ders Bazlı Devamsızlık Yardımcıları ---
+    def _get_teacher_busy_periods(self, teacher_id: str, day_name: Optional[str] = None) -> List[int]:
+        d_name = day_name or self.day_var.get()
+        lessons = self.sub_service.get_teacher_schedule(teacher_id, d_name)
+        return sorted([l.period for l in lessons if not l.is_free])
+
+    def _resolve_absent_periods(self, teacher_id: str) -> Set[int]:
+        if teacher_id in self.teacher_absent_periods and self.teacher_absent_periods[teacher_id] is not None:
+            return set(self.teacher_absent_periods[teacher_id])
+        return set(self._get_teacher_busy_periods(teacher_id))
+
+    def _is_partial_absence(self, teacher_id: str) -> bool:
+        busy = self._get_teacher_busy_periods(teacher_id)
+        if not busy:
+            return False
+        selected = self._resolve_absent_periods(teacher_id)
+        return 0 < len(selected) < len(busy)
+
+    def _get_absent_periods_map(self) -> Dict[str, Optional[Set[int]]]:
+        res: Dict[str, Optional[Set[int]]] = {}
+        for t in self.absent_teachers:
+            busy = set(self._get_teacher_busy_periods(t.id))
+            sel = self._resolve_absent_periods(t.id)
+            if not busy or busy.issubset(sel):
+                res[t.id] = None
+            else:
+                res[t.id] = set(sel)
+        return res
+
+    def _build_pill_text(self, teacher: Teacher) -> str:
+        status = self.teacher_absence_status.get(teacher.id, "Raporlu")
+        busy = self._get_teacher_busy_periods(teacher.id)
+        sel = self._resolve_absent_periods(teacher.id)
+        if busy and len(sel) == 0:
+            return f"{to_title_case(teacher.name)} ({status} • 0 Ders)"
+        if busy and 0 < len(sel) < len(busy):
+            p_str = ",".join(map(str, sorted(sel)))
+            return f"{to_title_case(teacher.name)} ({status} • {p_str}.D)"
+        return f"{to_title_case(teacher.name)} ({status})"
+
+    def _update_period_summary_badge(self):
+        if not hasattr(self, "lbl_period_summary"):
+            return
+        tid = self.active_teacher_id
+        if not tid:
+            self.lbl_period_summary.configure(text="")
+            return
+        busy = self._get_teacher_busy_periods(tid)
+        if not busy:
+            self.lbl_period_summary.configure(text="0 Ders", text_color=theme.tok("text_muted"))
+            return
+        sel = sorted(self._resolve_absent_periods(tid))
+        total_cnt = len(busy)
+        sel_cnt = len(sel)
+        if sel_cnt == 0:
+            self.lbl_period_summary.configure(
+                text=f"0/{total_cnt} Ders (Seçili Yok)",
+                text_color=theme.tok("danger_text")
+            )
+        elif sel_cnt < total_cnt:
+            p_str = ", ".join(map(str, sel))
+            self.lbl_period_summary.configure(
+                text=f"{sel_cnt}/{total_cnt} Ders (Kısmi: {p_str}.D)",
+                text_color=theme.tok("warning_text")
+            )
+        else:
+            self.lbl_period_summary.configure(
+                text=f"{sel_cnt}/{total_cnt} Ders (Tüm Gün)",
+                text_color=theme.tok("accent_soft_text")
+            )
+
     # --- Gelmeyen Öğretmenler Yönetimi ---
     def _load_initial_absent_teachers(self):
         date_str = self.date_var.get().strip()
@@ -587,9 +738,12 @@ class SubstitutionView(ctk.CTkFrame):
         self.absent_teachers = []
         self.assignments_cache.clear()
         self.teacher_absence_status.clear()
+        self.teacher_absent_periods.clear()
+        self._removed_absent_ids.clear()
         self.active_teacher_id = None
 
         initial_ids = set()
+        att_by_tid: Dict[str, AttendanceRecord] = {}
         for s in existing:
             if s.absent_teacher_id:
                 initial_ids.add(s.absent_teacher_id)
@@ -597,6 +751,7 @@ class SubstitutionView(ctk.CTkFrame):
             if a.teacher_id:
                 initial_ids.add(a.teacher_id)
                 self.teacher_absence_status[a.teacher_id] = a.status
+                att_by_tid[a.teacher_id] = a
 
         # Mevcut kayıtlı atamaları önbelleğe al
         for s in existing:
@@ -610,6 +765,12 @@ class SubstitutionView(ctk.CTkFrame):
                 self.absent_teachers.append(t)
                 if tid not in self.teacher_absence_status:
                     self.teacher_absence_status[tid] = "Raporlu"
+                if self.assignments_cache.get(tid):
+                    self.teacher_absent_periods[tid] = {s.period for s in self.assignments_cache[tid]}
+                elif tid in att_by_tid:
+                    self.teacher_absent_periods[tid] = parse_absent_periods_str(att_by_tid[tid].periods_missed)
+                else:
+                    self.teacher_absent_periods[tid] = None
 
         if self.absent_teachers:
             self.active_teacher_id = self.absent_teachers[0].id
@@ -640,8 +801,10 @@ class SubstitutionView(ctk.CTkFrame):
             return
 
         self._save_current_rows_to_cache()
+        self._removed_absent_ids.discard(t.id)
         self.absent_teachers.append(t)
         self.teacher_absence_status[t.id] = self.absence_status_var.get().strip() or "Raporlu"
+        self.teacher_absent_periods[t.id] = set(self._get_teacher_busy_periods(t.id))
         self.active_teacher_id = t.id
         self._refresh_pills_and_view()
 
@@ -662,6 +825,8 @@ class SubstitutionView(ctk.CTkFrame):
             self.absent_teachers = [at for at in self.absent_teachers if at.id != teacher_id]
             self.assignments_cache.pop(teacher_id, None)
             self.teacher_absence_status.pop(teacher_id, None)
+            self.teacher_absent_periods.pop(teacher_id, None)
+            self._removed_absent_ids.add(teacher_id)
             if self.active_teacher_id == teacher_id:
                 self.active_teacher_id = self.absent_teachers[0].id if self.absent_teachers else None
             self._refresh_pills_and_view()
@@ -670,6 +835,7 @@ class SubstitutionView(ctk.CTkFrame):
         # Rozet çubuğunu temizle ve yeniden oluştur
         for w in self.f_absent_pills.winfo_children():
             w.destroy()
+        self._pill_buttons.clear()
 
         count = len(self.absent_teachers)
         lbl_lbl = ctk.CTkLabel(
@@ -691,7 +857,6 @@ class SubstitutionView(ctk.CTkFrame):
 
         for t in self.absent_teachers:
             is_active = (t.id == self.active_teacher_id)
-            status = self.teacher_absence_status.get(t.id, "Raporlu")
 
             pill_bg = theme.tok("accent") if is_active else theme.tok("pill_neutral_bg")
             pill_hover = theme.tok("accent_hover") if is_active else theme.tok("pill_neutral_hover")
@@ -702,7 +867,7 @@ class SubstitutionView(ctk.CTkFrame):
 
             btn_pill = ctk.CTkButton(
                 pill_frame,
-                text=f"{to_title_case(t.name)} ({status})",
+                text=self._build_pill_text(t),
                 image=self._icon("user", color=text_col, size=13),
                 compound="left",
                 font=(FONT_FAMILY, 10, "bold" if is_active else "normal"),
@@ -713,6 +878,7 @@ class SubstitutionView(ctk.CTkFrame):
                 command=lambda tid=t.id: self._switch_active_teacher(tid)
             )
             btn_pill.pack(side="left", padx=(6, 0))
+            self._pill_buttons[t.id] = btn_pill
 
             btn_del = ctk.CTkButton(
                 pill_frame,
@@ -773,13 +939,11 @@ class SubstitutionView(ctk.CTkFrame):
             return
         if not self.period_rows:
             return
+        self.teacher_absent_periods[self.active_teacher_id] = {
+            r["period"] for r in self.period_rows
+            if r.get("is_absent_var") is None or r["is_absent_var"].get()
+        }
         assignments = self._collect_current_rows()
-        has_any_assigned = any(s.duty_teacher_id for s in assignments)
-        existing_in_cache = self.assignments_cache.get(self.active_teacher_id, [])
-        cache_has_assigned = any(s.duty_teacher_id for s in existing_in_cache)
-        # Eğer ekranda henüz seçim yapılmamışsa ama bellekte geçerli atama varsa, belleği ezme!
-        if not has_any_assigned and cache_has_assigned:
-            return
         self.assignments_cache[self.active_teacher_id] = assignments
 
     def _get_all_in_memory_assignments(self, save_current: bool = False) -> List[SubstitutionAssignment]:
@@ -805,6 +969,7 @@ class SubstitutionView(ctk.CTkFrame):
 
     def _on_day_changed(self):
         self.assignments_cache.clear()
+        self.teacher_absent_periods.clear()
         self._render_active_teacher_lessons()
 
     def _update_duty_banner(self):
@@ -824,8 +989,17 @@ class SubstitutionView(ctk.CTkFrame):
                 assigned_counts[s.duty_teacher_id] += 1
                 assigned_periods_map[s.duty_teacher_id].append(s.period)
 
-        absent_ids = {t.id for t in self.absent_teachers}
-        total_free = sum(len(d["free_periods"]) for d in duty_info if d["teacher"].id not in absent_ids)
+        absent_periods_map = self._get_absent_periods_map()
+        total_free = 0
+        for d in duty_info:
+            tid = d["teacher"].id
+            if tid in absent_periods_map:
+                abs_p = absent_periods_map[tid]
+                if abs_p is None:
+                    continue
+                total_free += len([p for p in d["free_periods"] if p not in abs_p])
+            else:
+                total_free += len(d["free_periods"])
         total_given = sum(assigned_counts.values())
 
         if hasattr(self, "lbl_duty_title"):
@@ -838,13 +1012,16 @@ class SubstitutionView(ctk.CTkFrame):
             t = d["teacher"]
             t_disp = to_title_case(t.name)
             loc = d["location"].name if d["location"] else "-"
-            if t.id in absent_ids:
+            if t.id in absent_periods_map and absent_periods_map[t.id] is None:
                 items.append(f"• {t_disp} ({loc}) [Gelmeyen - Muaf]")
             else:
-                free_str = ", ".join(map(str, d["free_periods"])) if d["free_periods"] else "Dolu"
+                abs_p = absent_periods_map.get(t.id)
+                eff_free = [p for p in d["free_periods"] if not abs_p or p not in abs_p]
+                free_str = ", ".join(map(str, eff_free)) if eff_free else "Dolu"
                 given = assigned_counts[t.id]
                 given_str = f" | {given}s ikame ({', '.join(map(str, sorted(assigned_periods_map[t.id])))}.D)" if given > 0 else " | İkame yok"
-                items.append(f"• {t_disp} ({loc}) -> Boş: {free_str}{given_str}")
+                partial_tag = f" [Kısmi Yok: {','.join(map(str, sorted(abs_p)))}.D]" if abs_p else ""
+                items.append(f"• {t_disp} ({loc}) -> Boş: {free_str}{given_str}{partial_tag}")
 
         # İkişerli gruplayarak dikey alanı yarı yarıya tasarruf et
         paired_lines = []
@@ -873,7 +1050,8 @@ class SubstitutionView(ctk.CTkFrame):
             day_name=day_name,
             assignments=all_subs,
             week_start=self.current_week_start,
-            absent_teacher_ids=[t.id for t in self.absent_teachers]
+            absent_teacher_ids=[t.id for t in self.absent_teachers],
+            absent_periods_by_teacher=self._get_absent_periods_map()
         )
 
         if self.assign_tandem_for_unassigned_var.get() and report.tandem_assignments:
@@ -952,6 +1130,8 @@ class SubstitutionView(ctk.CTkFrame):
 
         teacher = self.teacher_map.get(self.active_teacher_id) if self.active_teacher_id else None
         if not teacher:
+            if hasattr(self, "f_active_teacher_controls"):
+                self.f_active_teacher_controls.pack_forget()
             self.lbl_table_header.configure(text="Dersler ve İkame Görevlendirme Tablosu")
             f_empty = ctk.CTkFrame(self.scroll_content, fg_color="transparent")
             f_empty.pack(expand=True, fill="both", pady=40)
@@ -977,6 +1157,10 @@ class SubstitutionView(ctk.CTkFrame):
         status = self.teacher_absence_status.get(teacher.id, "Raporlu")
         is_official_duty = is_official_duty_status(status)
         self.lbl_table_header.configure(text=f"{to_title_case(teacher.name)} ({teacher.branch} - {status}) Dersleri ve Görevlendirilen Nöbetçiler")
+        if hasattr(self, "f_active_teacher_controls"):
+            self.active_status_var.set(status)
+            self.f_active_teacher_controls.pack(side="right")
+            self._update_period_summary_badge()
 
         day_name = self.day_var.get()
         lessons = self.sub_service.get_teacher_schedule(teacher.id, day_name)
@@ -989,6 +1173,7 @@ class SubstitutionView(ctk.CTkFrame):
                 text_color=theme.tok("text_muted")
             )
             lbl.pack(pady=30)
+            self._update_duty_banner()
             return
 
         # Bellekteki veya veritabanındaki kayıtlı atamalar
@@ -1027,7 +1212,8 @@ class SubstitutionView(ctk.CTkFrame):
         h_frame = ctk.CTkFrame(self.scroll_content, fg_color=tbl_hdr_bg, corner_radius=8)
         h_frame.pack(fill="x", pady=(0, 6), padx=4, ipady=6)
 
-        ctk.CTkLabel(h_frame, text="Ders Saati", font=(FONT_FAMILY, 10, "bold"), text_color=tbl_hdr_txt, width=72, anchor="w").pack(side="left", padx=(10, 0))
+        ctk.CTkLabel(h_frame, text="Yok", font=(FONT_FAMILY, 10, "bold"), text_color=tbl_hdr_txt, width=44, anchor="center").pack(side="left", padx=(6, 0))
+        ctk.CTkLabel(h_frame, text="Ders Saati", font=(FONT_FAMILY, 10, "bold"), text_color=tbl_hdr_txt, width=72, anchor="w").pack(side="left")
         ctk.CTkLabel(h_frame, text="Saat Aralığı", font=(FONT_FAMILY, 10, "bold"), text_color=tbl_hdr_txt, width=95, anchor="w").pack(side="left")
         ctk.CTkLabel(h_frame, text="Sınıf", font=(FONT_FAMILY, 10, "bold"), text_color=tbl_hdr_txt, width=60, anchor="w").pack(side="left")
         ctk.CTkLabel(h_frame, text="Ders", font=(FONT_FAMILY, 10, "bold"), text_color=tbl_hdr_txt, width=145, anchor="w").pack(side="left", padx=(0, 8))
@@ -1039,6 +1225,9 @@ class SubstitutionView(ctk.CTkFrame):
         for tid, s_list in self.assignments_cache.items():
             if tid != teacher.id:
                 other_subs.extend(s_list)
+
+        selected_periods = self._resolve_absent_periods(teacher.id)
+        absent_periods_map = self._get_absent_periods_map()
 
         has_busy_lesson = False
         for l in sorted(lessons, key=lambda x: x.period):
@@ -1054,7 +1243,8 @@ class SubstitutionView(ctk.CTkFrame):
                 absent_teacher_branch=teacher.branch,
                 date_str=date_str,
                 exclude_teacher_ids=[at.id for at in self.absent_teachers],
-                active_substitutions=other_subs
+                active_substitutions=other_subs,
+                absent_periods_by_teacher=absent_periods_map
             )
 
             cb_values = ["— Öğretmen Seçin —"]
@@ -1096,8 +1286,20 @@ class SubstitutionView(ctk.CTkFrame):
             )
             row_f.pack(fill="x", pady=3, padx=4, ipady=4)
 
+            is_absent_var = tk.BooleanVar(value=(l.period in selected_periods))
+            chk_absent = ctk.CTkCheckBox(
+                row_f,
+                text="",
+                variable=is_absent_var,
+                width=24,
+                checkbox_width=18,
+                checkbox_height=18,
+                corner_radius=4
+            )
+            chk_absent.pack(side="left", padx=(12, 14))
+
             row_txt = theme.tok("text_primary")
-            ctk.CTkLabel(row_f, text=f"{l.period}. Ders", font=(FONT_FAMILY, 10, "bold"), text_color=row_txt, width=72, anchor="w").pack(side="left", padx=(10, 0))
+            ctk.CTkLabel(row_f, text=f"{l.period}. Ders", font=(FONT_FAMILY, 10, "bold"), text_color=row_txt, width=72, anchor="w").pack(side="left")
             period_times = self.db.get_period_times() if hasattr(self.db, "get_period_times") else PERIOD_TIMES
             time_str = period_times.get(l.period, "")
             ctk.CTkLabel(row_f, text=time_str, font=(FONT_FAMILY, 10), text_color=row_txt, width=95, anchor="w").pack(side="left")
@@ -1125,6 +1327,9 @@ class SubstitutionView(ctk.CTkFrame):
             row_data = {
                 "period": l.period,
                 "lesson": l,
+                "row_frame": row_f,
+                "is_absent_var": is_absent_var,
+                "chk_absent": chk_absent,
                 "slots_frame": slots_frame,
                 "slots": [],
                 "opt_map": teacher_option_map,
@@ -1150,6 +1355,8 @@ class SubstitutionView(ctk.CTkFrame):
                 command=lambda rd=row_data: self._add_teacher_slot(rd)
             )
             btn_add.pack(side="right", anchor="n", padx=(6, 0), pady=2)
+            row_data["btn_add"] = btn_add
+            chk_absent.configure(command=lambda rd=row_data: self._on_period_absent_toggled(rd))
 
             self.period_rows.append(row_data)
 
@@ -1161,6 +1368,8 @@ class SubstitutionView(ctk.CTkFrame):
                     self._add_teacher_slot(row_data, teacher_id=s.duty_teacher_id)
             else:
                 self._add_teacher_slot(row_data)
+
+            self._apply_row_absent_visual(row_data)
 
         if not has_busy_lesson:
             lbl_empty = ctk.CTkLabel(
@@ -1220,7 +1429,7 @@ class SubstitutionView(ctk.CTkFrame):
         cb.pack(side="left", fill="x", expand=True, ipady=2)
         cb.set(var_choice.get())
 
-        slot_item = {"var": var_choice, "cb": cb, "frame": slot_f}
+        slot_item = {"var": var_choice, "cb": cb, "frame": slot_f, "btn_del": btn_del}
         row_data["slots"].append(slot_item)
         btn_del.configure(command=lambda rd=row_data, si=slot_item: self._remove_teacher_slot(rd, si))
 
@@ -1248,6 +1457,9 @@ class SubstitutionView(ctk.CTkFrame):
                     has_conflict = True
 
         lbl = row_data["status_lbl"]
+        if row_data.get("is_absent_var") is not None and not row_data["is_absent_var"].get():
+            lbl.configure(text="✓ Öğretmen Derste", text_color=theme.tok("text_muted"))
+            return
         if not assigned_teachers:
             lbl.configure(text="Atama bekleniyor", text_color=theme.tok("text_muted"))
         elif has_conflict:
@@ -1256,6 +1468,91 @@ class SubstitutionView(ctk.CTkFrame):
             lbl.configure(text="✓ 1 Öğretmen Boşta", text_color=theme.tok("success_text"))
         else:
             lbl.configure(text=f"✓ {len(assigned_teachers)} Öğretmen (Ortak)", text_color=theme.tok("accent"))
+
+    def _apply_row_absent_visual(self, row_data: Dict[str, Any]):
+        is_absent = True
+        if row_data.get("is_absent_var") is not None:
+            is_absent = bool(row_data["is_absent_var"].get())
+
+        row_f = row_data.get("row_frame")
+        btn_add = row_data.get("btn_add")
+        if is_absent:
+            if row_f is not None:
+                row_f.configure(fg_color=theme.tok("surface_subtle"))
+            for s in row_data["slots"]:
+                s["cb"].configure(state="readonly")
+                if s.get("btn_del") is not None:
+                    s["btn_del"].configure(state="normal")
+            if btn_add is not None:
+                btn_add.configure(state="normal")
+            self._update_row_status(row_data)
+        else:
+            if row_f is not None:
+                row_f.configure(fg_color=theme.tok("canvas_bg"))
+            for s in row_data["slots"]:
+                s["cb"].configure(state="disabled")
+                if s.get("btn_del") is not None:
+                    s["btn_del"].configure(state="disabled")
+            if btn_add is not None:
+                btn_add.configure(state="disabled")
+            row_data["status_lbl"].configure(text="✓ Öğretmen Derste", text_color=theme.tok("text_muted"))
+
+    def _on_period_absent_toggled(self, row_data: Dict[str, Any]):
+        if self.active_teacher_id and self.period_rows:
+            self.teacher_absent_periods[self.active_teacher_id] = {
+                r["period"] for r in self.period_rows
+                if r.get("is_absent_var") is None or r["is_absent_var"].get()
+            }
+        self._apply_row_absent_visual(row_data)
+        if self.active_teacher_id:
+            self.assignments_cache[self.active_teacher_id] = self._collect_current_rows()
+            btn_pill = self._pill_buttons.get(self.active_teacher_id)
+            t_obj = self.teacher_map.get(self.active_teacher_id)
+            if btn_pill and t_obj:
+                btn_pill.configure(text=self._build_pill_text(t_obj))
+        self._update_period_summary_badge()
+        self._update_duty_banner()
+
+    def _select_all_periods_for_active(self):
+        if not self.active_teacher_id or not self.period_rows:
+            return
+        for rd in self.period_rows:
+            if rd.get("is_absent_var") is not None:
+                rd["is_absent_var"].set(True)
+            self._apply_row_absent_visual(rd)
+        self.teacher_absent_periods[self.active_teacher_id] = {r["period"] for r in self.period_rows}
+        self.assignments_cache[self.active_teacher_id] = self._collect_current_rows()
+        btn_pill = self._pill_buttons.get(self.active_teacher_id)
+        t_obj = self.teacher_map.get(self.active_teacher_id)
+        if btn_pill and t_obj:
+            btn_pill.configure(text=self._build_pill_text(t_obj))
+        self._update_period_summary_badge()
+        self._update_duty_banner()
+
+    def _clear_all_periods_for_active(self):
+        if not self.active_teacher_id or not self.period_rows:
+            return
+        for rd in self.period_rows:
+            if rd.get("is_absent_var") is not None:
+                rd["is_absent_var"].set(False)
+            self._apply_row_absent_visual(rd)
+        self.teacher_absent_periods[self.active_teacher_id] = set()
+        self.assignments_cache[self.active_teacher_id] = []
+        btn_pill = self._pill_buttons.get(self.active_teacher_id)
+        t_obj = self.teacher_map.get(self.active_teacher_id)
+        if btn_pill and t_obj:
+            btn_pill.configure(text=self._build_pill_text(t_obj))
+        self._update_period_summary_badge()
+        self._update_duty_banner()
+
+    def _on_active_status_changed(self):
+        if not self.active_teacher_id:
+            return
+        new_status = self.active_status_var.get().strip() or "Raporlu"
+        self.teacher_absence_status[self.active_teacher_id] = new_status
+        if self.period_rows:
+            self.assignments_cache[self.active_teacher_id] = self._collect_current_rows()
+        self._refresh_pills_and_view()
 
     # --- Otomatik Dağıtım Mekanizmaları ---
     def auto_match_all_teachers(self):
@@ -1268,10 +1565,26 @@ class SubstitutionView(ctk.CTkFrame):
             messagebox.showwarning("Uyarı", "Lütfen en az bir gelmeyen öğretmen ekleyin.")
             return
 
+        self._save_current_rows_to_cache()
+
         date_str = self.date_var.get().strip()
         day_name = self.day_var.get()
         count_per_lesson = self.teachers_per_lesson_var.get()
         absent_ids = [t.id for t in self.absent_teachers]
+        absent_periods_map = self._get_absent_periods_map()
+
+        has_any_selected = any(
+            (absent_periods_map.get(t.id) is None and len(self._get_teacher_busy_periods(t.id)) > 0)
+            or bool(absent_periods_map.get(t.id))
+            for t in self.absent_teachers
+        )
+        if not has_any_selected:
+            messagebox.showwarning(
+                "Uyarı",
+                "Seçili öğretmenler için yok yazılan hiçbir ders saati bulunamadı. En az bir ders saatini işaretleyin.",
+                parent=self
+            )
+            return
 
         self.current_week_start = self.sub_service._ensure_week_start(date_str)
 
@@ -1286,7 +1599,8 @@ class SubstitutionView(ctk.CTkFrame):
             teachers_per_lesson=count_per_lesson,
             allow_branch_peers_ek_ders=allow_branch_peers,
             assign_tandem_for_unassigned=assign_tandem,
-            absent_statuses=dict(self.teacher_absence_status)
+            absent_statuses=dict(self.teacher_absence_status),
+            absent_periods_by_teacher=absent_periods_map
         )
 
         for tid, subs in results_by_teacher.items():
@@ -1302,7 +1616,8 @@ class SubstitutionView(ctk.CTkFrame):
             day_name=day_name,
             assignments=all_subs,
             week_start=self.current_week_start,
-            absent_teacher_ids=absent_ids
+            absent_teacher_ids=absent_ids,
+            absent_periods_by_teacher=absent_periods_map
         )
         SubstitutionFairnessDialog(self, report=report)
 
@@ -1316,11 +1631,22 @@ class SubstitutionView(ctk.CTkFrame):
             messagebox.showwarning("Uyarı", "Lütfen bir öğretmen seçin.")
             return
 
+        self._save_current_rows_to_cache()
+        selected_periods = self._resolve_absent_periods(teacher.id)
+        if not selected_periods:
+            messagebox.showwarning(
+                "Uyarı",
+                f"'{to_title_case(teacher.name)}' için yok yazılan hiçbir ders saati işaretli değil.",
+                parent=self
+            )
+            return
+
         date_str = self.date_var.get().strip()
         day_name = self.day_var.get()
         count_per_lesson = self.teachers_per_lesson_var.get()
         allow_branch_peers = self.allow_branch_peers_var.get()
         assign_tandem = self.assign_tandem_for_unassigned_var.get()
+        absent_periods_map = self._get_absent_periods_map()
 
         self.current_week_start = self.sub_service._ensure_week_start(date_str)
 
@@ -1340,7 +1666,9 @@ class SubstitutionView(ctk.CTkFrame):
             active_substitutions=other_subs,
             allow_branch_peers_ek_ders=allow_branch_peers,
             assign_tandem_for_unassigned=assign_tandem,
-            absent_status=self.teacher_absence_status.get(teacher.id, "Raporlu")
+            absent_status=self.teacher_absence_status.get(teacher.id, "Raporlu"),
+            absent_periods=selected_periods,
+            absent_periods_by_teacher=absent_periods_map
         )
 
         self.assignments_cache[teacher.id] = auto_subs
@@ -1352,7 +1680,8 @@ class SubstitutionView(ctk.CTkFrame):
             day_name=day_name,
             assignments=all_subs,
             week_start=self.current_week_start,
-            absent_teacher_ids=[at.id for at in self.absent_teachers]
+            absent_teacher_ids=[at.id for at in self.absent_teachers],
+            absent_periods_by_teacher=absent_periods_map
         )
         SubstitutionFairnessDialog(self, report=report)
 
@@ -1365,6 +1694,8 @@ class SubstitutionView(ctk.CTkFrame):
         assignments = []
 
         for row in self.period_rows:
+            if row.get("is_absent_var") is not None and not row["is_absent_var"].get():
+                continue
             assigned_teachers = []
             for s in row["slots"]:
                 sel = s["var"].get()
@@ -1413,18 +1744,38 @@ class SubstitutionView(ctk.CTkFrame):
     def save_assignments(self):
         self._save_current_rows_to_cache()
         date_str = self.date_var.get().strip()
+
+        for teacher in self.absent_teachers:
+            total_busy = self._get_teacher_busy_periods(teacher.id)
+            if total_busy and not self._resolve_absent_periods(teacher.id):
+                messagebox.showwarning(
+                    "Uyarı",
+                    f"'{to_title_case(teacher.name)}' için yok yazılan hiçbir ders saati seçilmedi.\n"
+                    f"Lütfen en az bir ders saati seçin veya öğretmeni listeden çıkarın.",
+                    parent=self
+                )
+                return
+
         all_subs = self._get_all_in_memory_assignments()
 
-        if not all_subs:
+        if not all_subs and not self._removed_absent_ids:
             messagebox.showwarning("Uyarı", "Kaydedilecek görevlendirme bulunamadı.")
             return
 
-        # Bu tarihte kayıtlı olan tüm gelmeyen öğretmenlerimizin eski ikamelerini temizle
-        saved_absent_ids = set(self.assignments_cache.keys())
+        # Bu tarihte kayıtlı olan tüm gelmeyen öğretmenlerimizin (ve listeden çıkarılanların) eski ikamelerini temizle
+        saved_absent_ids = (
+            set(self.assignments_cache.keys())
+            | {t.id for t in self.absent_teachers}
+            | set(self._removed_absent_ids)
+        )
         existing = self.db.get_substitutions_for_date(date_str)
         for s in existing:
             if s.absent_teacher_id in saved_absent_ids:
                 self.db.delete_substitution(s.id)
+
+        for rem_id in self._removed_absent_ids:
+            self.db.delete_attendance_for_teacher_date(rem_id, date_str)
+        self._removed_absent_ids.clear()
 
         # Yeni görevlendirmeleri kaydet
         for s in all_subs:
@@ -1439,7 +1790,13 @@ class SubstitutionView(ctk.CTkFrame):
             status = self.teacher_absence_status.get(teacher.id, "Raporlu")
 
             busy_periods = sorted(list({s.period for s in t_subs}))
-            periods_str = ", ".join(map(str, busy_periods)) + f" ({len(busy_periods)} Saat)" if busy_periods else "Tüm Gün"
+            total_busy = self._get_teacher_busy_periods(teacher.id)
+            if busy_periods and total_busy and len(busy_periods) < len(total_busy):
+                periods_str = f"{', '.join(map(str, busy_periods))} ({len(busy_periods)}/{len(total_busy)} Saat - Kısmi)"
+                att_notes = f"Kısmi boş ders ikamesi işlendi ({len(busy_periods)}/{len(total_busy)} ders)."
+            else:
+                periods_str = ", ".join(map(str, busy_periods)) + f" ({len(busy_periods)} Saat)" if busy_periods else "Tüm Gün"
+                att_notes = f"Çoklu boş ders ikamesi işlendi ({len(busy_periods)} ders)."
             seen_periods = set()
             unique_lesson_labels = []
             for s in sorted(t_subs, key=lambda x: x.period):
@@ -1488,7 +1845,7 @@ class SubstitutionView(ctk.CTkFrame):
                 periods_missed=periods_str,
                 lessons_missed=lessons_str,
                 slip_path=saved_slip_path,
-                notes=f"Çoklu boş ders ikamesi işlendi ({len(busy_periods)} ders)."
+                notes=att_notes
             )
             self.db.save_attendance_record(att_rec)
 
@@ -1518,7 +1875,8 @@ class SubstitutionView(ctk.CTkFrame):
             day_name=day_name,
             assignments=all_subs,
             week_start=self.current_week_start,
-            absent_teacher_ids=absent_ids
+            absent_teacher_ids=absent_ids,
+            absent_periods_by_teacher=self._get_absent_periods_map()
         )
         SubstitutionFairnessDialog(self, report=report)
 
@@ -1537,7 +1895,8 @@ class SubstitutionView(ctk.CTkFrame):
             day_name=day_name,
             assignments=all_subs,
             week_start=self.current_week_start,
-            absent_teacher_ids=absent_ids
+            absent_teacher_ids=absent_ids,
+            absent_periods_by_teacher=self._get_absent_periods_map()
         )
         SubstitutionFairnessDialog(self, report=report)
 
@@ -1564,7 +1923,8 @@ class SubstitutionView(ctk.CTkFrame):
                 output_path=out_path,
                 date_str=date_str,
                 day_name=day_name,
-                assignments=all_subs
+                assignments=all_subs,
+                absent_statuses=dict(self.teacher_absence_status)
             )
             messagebox.showinfo("Başarılı", f"Günlük toplu PDF belgesi oluşturuldu: {os.path.basename(saved_path)}", parent=self, toast=True)
             if os.name == "nt":
@@ -1596,7 +1956,8 @@ class SubstitutionView(ctk.CTkFrame):
                 output_path=out_path,
                 date_str=date_str,
                 day_name=day_name,
-                assignments=all_subs
+                assignments=all_subs,
+                absent_statuses=dict(self.teacher_absence_status)
             )
             messagebox.showinfo("Başarılı", f"HTML belgesi oluşturuldu: {os.path.basename(saved_path)}", parent=self, toast=True)
             webbrowser.open(f"file://{os.path.abspath(saved_path)}")
@@ -1634,7 +1995,8 @@ class SubstitutionView(ctk.CTkFrame):
                 date_str=date_str,
                 day_name=day_name,
                 absent_teacher=teacher,
-                assignments=assignments
+                assignments=assignments,
+                absent_status=self.teacher_absence_status.get(teacher.id)
             )
             messagebox.showinfo("Başarılı", f"PDF belgesi oluşturuldu: {os.path.basename(saved_path)}", parent=self, toast=True)
             if os.name == "nt":
@@ -1673,7 +2035,8 @@ class SubstitutionView(ctk.CTkFrame):
                 date_str=date_str,
                 day_name=day_name,
                 absent_teacher=teacher,
-                assignments=assignments
+                assignments=assignments,
+                absent_status=self.teacher_absence_status.get(teacher.id)
             )
             messagebox.showinfo("Başarılı", f"HTML belgesi oluşturuldu: {os.path.basename(saved_path)}", parent=self, toast=True)
             webbrowser.open(f"file://{os.path.abspath(saved_path)}")
@@ -1701,17 +2064,20 @@ class SubstitutionView(ctk.CTkFrame):
         tmp_html.close()
 
         try:
+            absent_statuses = dict(self.teacher_absence_status)
             self.sub_service.export_daily_substitutions_pdf(
                 output_path=tmp_pdf.name,
                 date_str=date_str,
                 day_name=day_name,
-                assignments=all_subs
+                assignments=all_subs,
+                absent_statuses=absent_statuses
             )
             self.sub_service.export_daily_substitutions_html(
                 output_path=tmp_html.name,
                 date_str=date_str,
                 day_name=day_name,
-                assignments=all_subs
+                assignments=all_subs,
+                absent_statuses=absent_statuses
             )
             PrintPreviewDialog(
                 parent=self,
@@ -1750,19 +2116,22 @@ class SubstitutionView(ctk.CTkFrame):
         tmp_html.close()
 
         try:
+            active_status = self.teacher_absence_status.get(teacher.id)
             self.sub_service.export_substitution_pdf(
                 output_path=tmp_pdf.name,
                 date_str=date_str,
                 day_name=day_name,
                 absent_teacher=teacher,
-                assignments=assignments
+                assignments=assignments,
+                absent_status=active_status
             )
             self.sub_service.export_substitution_html(
                 output_path=tmp_html.name,
                 date_str=date_str,
                 day_name=day_name,
                 absent_teacher=teacher,
-                assignments=assignments
+                assignments=assignments,
+                absent_status=active_status
             )
             PrintPreviewDialog(
                 parent=self,
