@@ -9,13 +9,25 @@ NöbetMatik v2.4.1 Beta — Instagram Reels / YouTube Shorts Tanıtım Videosu (
 from __future__ import annotations
 
 import argparse
+import asyncio
 import shutil
+import subprocess
+import tempfile
+import wave
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import cv2
+import edge_tts
+import imageio_ffmpeg
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+try:
+    import truststore
+    truststore.inject_into_ssl()
+except Exception:
+    pass
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DIST_DIR = ROOT_DIR / "dist"
@@ -25,6 +37,40 @@ ICON_PATH = ROOT_DIR / "assets" / "app_icon.png"
 WIDTH = 1080
 HEIGHT = 1920
 FPS = 30
+SAMPLE_RATE = 48000
+VOICE_NAME = "tr-TR-AhmetNeural"
+VOICE_RATE = "+6%"
+
+SCENE_NARRATIONS = {
+    "hook": (
+        "Saat sekiz yirmi. Öğretmen sabah raporlu aradı. "
+        "Hangi nöbetçinin o saat dersi boş? Excel tablolarında tek tek aramayı bırakın."
+    ),
+    "weekly": (
+        "NöbetMatik; e-Okul, aSc ve Bilsa ders programlarını saniyeler içinde okur, "
+        "kıdem ve muafiyetleri koruyarak adil haftalık nöbet dağıtır."
+    ),
+    "sub": (
+        "Öğretmen sadece belirli ders saatlerinde yoksa yalnızca o saatleri seçin; "
+        "çakışmasız ikame ve Madde on altı ek ders kontrolünü otomatik yapın."
+    ),
+    "daily": (
+        "Canlı günün özetiyle boş sınıfları anında takip edin, "
+        "tek tıkla nöbetçilere WhatsApp mesajı gönderin."
+    ),
+    "multi_admin": (
+        "Müdür ve müdür yardımcıları okul içi ağda aynı anda çalışabilir; "
+        "resmî PDF, Excel ve Word çıktıları saniyeler içinde hazırdır."
+    ),
+    "cta_youtube": (
+        "Okul idarecileri için tamamen ücretsiz, kurulumsuz ve çevrimdışı. "
+        "Ücretsiz indirme bağlantısı açıklamada ve sabitlenmiş yorumda."
+    ),
+    "cta_instagram": (
+        "Okul idarecileri için tamamen ücretsiz, kurulumsuz ve çevrimdışı. "
+        "Ücretsiz indirme bağlantısı profildeki linkte."
+    ),
+}
 
 # Editorial / Swiss Institutional renk paleti
 COLOR_NAVY = (13, 27, 54)
@@ -471,9 +517,168 @@ def build_cover_image(shot_img: Image.Image, icon_img: Image.Image, out_path: Pa
     canvas.convert("RGB").save(out_path, format="PNG", optimize=True)
 
 
+def _decode_mp3_to_pcm(ffmpeg_exe: str, mp3_path: Path) -> np.ndarray:
+    """MP3 ses dosyasını 48 kHz mono float32 PCM dizisine dönüştürür."""
+    cmd = [
+        ffmpeg_exe,
+        "-y",
+        "-i",
+        str(mp3_path),
+        "-f",
+        "f32le",
+        "-acodec",
+        "pcm_f32le",
+        "-ac",
+        "1",
+        "-ar",
+        str(SAMPLE_RATE),
+        "pipe:1",
+    ]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+    pcm = np.frombuffer(res.stdout, dtype=np.float32).copy()
+    # Baş/son sessizliği kırp (-42 dB eşik)
+    thresh = 0.008
+    active = np.where(np.abs(pcm) > thresh)[0]
+    if len(active) > 0:
+        start = max(0, int(active[0]) - int(0.05 * SAMPLE_RATE))
+        end = min(len(pcm), int(active[-1]) + int(0.10 * SAMPLE_RATE))
+        pcm = pcm[start:end]
+    peak = float(np.max(np.abs(pcm))) if len(pcm) > 0 else 1.0
+    if peak > 1e-4:
+        pcm = pcm * (0.76 / peak)
+    return pcm
+
+
+async def _synthesize_all_async(texts: List[str], tmp_dir: Path) -> List[Path]:
+    paths: List[Path] = []
+    for i, txt in enumerate(texts):
+        out_mp3 = tmp_dir / f"voice_{i}.mp3"
+        comm = edge_tts.Communicate(txt, voice=VOICE_NAME, rate=VOICE_RATE)
+        await comm.save(str(out_mp3))
+        paths.append(out_mp3)
+    return paths
+
+
+def _synthesize_scene_voiceovers(texts: List[str], ffmpeg_exe: str, tmp_dir: Path) -> List[np.ndarray]:
+    mp3_paths = asyncio.run(_synthesize_all_async(texts, tmp_dir))
+    return [_decode_mp3_to_pcm(ffmpeg_exe, p) for p in mp3_paths]
+
+
+def _build_background_music(total_samples: int) -> np.ndarray:
+    """
+    Sıcak, modern, telifsiz sentetik arka plan müziği (stereo float32, 48 kHz).
+    Cmaj9 -> G6 -> Am9 -> Fmaj7 akor yürüyüşü ve hafif ritmik nabız.
+    """
+    t = np.arange(total_samples, dtype=np.float32) / SAMPLE_RATE
+    chords = [
+        [261.63, 329.63, 392.00, 493.88, 587.33],  # Cmaj9
+        [196.00, 293.66, 392.00, 493.88, 659.25],  # G6
+        [220.00, 329.63, 392.00, 493.88, 659.25],  # Am9
+        [174.61, 261.63, 349.23, 440.00, 523.25],  # Fmaj7
+    ]
+    bar_sec = 2.4
+    left = np.zeros(total_samples, dtype=np.float32)
+    right = np.zeros(total_samples, dtype=np.float32)
+
+    # 1. Sıcak pad katmanı
+    num_bars = int(np.ceil((total_samples / SAMPLE_RATE) / bar_sec)) + 1
+    for b in range(num_bars):
+        s0 = int(b * bar_sec * SAMPLE_RATE)
+        s1 = min(total_samples, int((b + 1) * bar_sec * SAMPLE_RATE))
+        if s0 >= total_samples:
+            break
+        tb = (np.arange(s1 - s0, dtype=np.float32) / SAMPLE_RATE)
+        env = np.minimum(1.0, tb / 0.25) * np.minimum(1.0, ((s1 - s0) / SAMPLE_RATE - tb) / 0.25)
+        chord = chords[b % len(chords)]
+        pad = np.zeros_like(tb)
+        for idx_n, freq in enumerate(chord):
+            detune = 1.0 + (idx_n - 2) * 0.0012
+            pad += 0.16 * np.sin(2.0 * np.pi * freq * detune * tb)
+            pad += 0.04 * np.sin(4.0 * np.pi * freq * tb)
+        # Hafif stereo yayılım
+        pan = 0.5 + 0.12 * np.sin(2.0 * np.pi * 0.35 * tb + b)
+        left[s0:s1] += pad * env * (1.0 - pan) * 1.4
+        right[s0:s1] += pad * env * pan * 1.4
+
+    # 2. İnce ve pozitif elektro-piyano nabzı (100 BPM yarım vuruşlar = 0.6 sn)
+    step_sec = 0.6
+    num_steps = int(np.ceil((total_samples / SAMPLE_RATE) / step_sec))
+    for k in range(num_steps):
+        s0 = int(k * step_sec * SAMPLE_RATE)
+        s1 = min(total_samples, s0 + int(0.58 * SAMPLE_RATE))
+        if s0 >= total_samples:
+            break
+        tk = np.arange(s1 - s0, dtype=np.float32) / SAMPLE_RATE
+        bar_idx = int((k * step_sec) // bar_sec)
+        chord = chords[bar_idx % len(chords)]
+        note_freq = chord[k % len(chord)] * 2.0
+        pluck_env = np.minimum(1.0, tk / 0.012) * np.exp(-6.5 * tk)
+        tone = (np.sin(2.0 * np.pi * note_freq * tk) + 0.25 * np.sin(4.0 * np.pi * note_freq * tk)) * pluck_env
+        if k % 2 == 0:
+            left[s0:s1] += 0.10 * tone
+            right[s0:s1] += 0.06 * tone
+        else:
+            left[s0:s1] += 0.06 * tone
+            right[s0:s1] += 0.10 * tone
+
+    # Genel fade-in / fade-out
+    fade_in = int(0.4 * SAMPLE_RATE)
+    fade_out = int(0.8 * SAMPLE_RATE)
+    if total_samples > fade_in + fade_out:
+        left[:fade_in] *= np.linspace(0.0, 1.0, fade_in, dtype=np.float32)
+        right[:fade_in] *= np.linspace(0.0, 1.0, fade_in, dtype=np.float32)
+        left[-fade_out:] *= np.linspace(1.0, 0.0, fade_out, dtype=np.float32)
+        right[-fade_out:] *= np.linspace(1.0, 0.0, fade_out, dtype=np.float32)
+
+    return np.stack([left, right], axis=1)
+
+
+def _mix_and_write_wav(
+    voice_clips: List[np.ndarray],
+    ranges: List[Tuple[float, float, dict]],
+    total_duration: float,
+    wav_path: Path,
+) -> None:
+    total_samples = int(round(total_duration * SAMPLE_RATE))
+    voice_track = np.zeros(total_samples, dtype=np.float32)
+    duck_mask = np.ones(total_samples, dtype=np.float32)
+
+    for (s0, _s1, _sc), clip in zip(ranges, voice_clips):
+        offset = int(round((s0 + 0.20) * SAMPLE_RATE))
+        end = min(total_samples, offset + len(clip))
+        if end > offset:
+            voice_track[offset:end] += clip[: end - offset]
+            # Konuşma varken fon müziğini yumuşakça kıs (0.28x), boşluklarda yükselt (0.58x)
+            ramp = int(0.14 * SAMPLE_RATE)
+            d0 = max(0, offset - ramp // 2)
+            d1 = min(total_samples, end + ramp // 2)
+            duck_mask[d0:d1] = 0.28
+
+    # Duck mask yumuşatma (hareketli ortalama)
+    win = int(0.12 * SAMPLE_RATE)
+    kernel = np.ones(win, dtype=np.float32) / win
+    smooth_duck = np.convolve(duck_mask, kernel, mode="same")
+
+    music = _build_background_music(total_samples)
+    music_gain = 0.34 * smooth_duck[:, None]
+
+    # Seslendirme stereo merkeze + müzik fonuna miks
+    stereo = np.stack([voice_track, voice_track], axis=1) + music * music_gain
+    # Soft limiting (clipping engelleme)
+    stereo = np.tanh(stereo * 0.92) / np.tanh(0.92)
+    pcm16 = np.clip(stereo * 32767.0, -32767, 32767).astype(np.int16)
+
+    with wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(SAMPLE_RATE)
+        wf.writeframes(pcm16.tobytes())
+
+
 def generate_reels(platform: str = "instagram"):
     DIST_DIR.mkdir(parents=True, exist_ok=True)
     desktop_dir = Path.home() / "Desktop"
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
 
     shots: Dict[str, Image.Image] = {
         "weekly": Image.open(SCREENSHOTS_DIR / "01_haftalik_nobet.png").convert("RGB"),
@@ -484,10 +689,11 @@ def generate_reels(platform: str = "instagram"):
     icon_img = Image.open(ICON_PATH).convert("RGBA")
 
     scenes = [
-        {"kind": "hook", "duration": 3.5},
+        {"kind": "hook", "min_duration": 3.5, "narration_key": "hook"},
         {
             "kind": "feature",
-            "duration": 4.0,
+            "min_duration": 4.0,
+            "narration_key": "weekly",
             "kicker": "01  •  ADİL NÖBET DAĞITIMI",
             "headline": "Haftalık nöbet çizelgesi dakikalar içinde hazır",
             "subline": "e-Okul, aSc ve Bilsa ders programlarını otomatik okur; kıdem ve muafiyetleri korur.",
@@ -502,7 +708,8 @@ def generate_reels(platform: str = "instagram"):
         },
         {
             "kind": "feature",
-            "duration": 4.5,
+            "min_duration": 4.5,
+            "narration_key": "sub",
             "kicker": "02  •  v2.4.1 YENİLİĞİ",
             "headline": "Sadece eksik ders saatlerine çakışmasız ikame",
             "subline": "Öğretmen 3–5. derslerde yoksa yalnızca o saatleri seçin; Md. 16 ek dersini doğru işaretleyin.",
@@ -517,7 +724,8 @@ def generate_reels(platform: str = "instagram"):
         },
         {
             "kind": "feature",
-            "duration": 4.0,
+            "min_duration": 4.0,
+            "narration_key": "daily",
             "kicker": "03  •  CANLI SABAH TAKİBİ",
             "headline": "Günün nöbetçileri, boş sınıflar ve WhatsApp",
             "subline": "O gün kimin nerede görevli olduğunu ve müsait öğretmen havuzunu tek ekranda görün.",
@@ -532,7 +740,8 @@ def generate_reels(platform: str = "instagram"):
         },
         {
             "kind": "feature",
-            "duration": 4.0,
+            "min_duration": 4.0,
+            "narration_key": "multi_admin",
             "kicker": "04  •  İDARE EKİBİNE ÖZEL",
             "headline": "Birden fazla idareciyle aynı ağda çalışın",
             "subline": "Müdür ve müdür yardımcıları okul içi ağdan eşzamanlı yönetip resmî PDF/Excel alır.",
@@ -545,81 +754,125 @@ def generate_reels(platform: str = "instagram"):
             "pan_end": (0.65, 0.7),
             "accent_new": False,
         },
-        {"kind": "cta", "duration": 4.0},
+        {
+            "kind": "cta",
+            "min_duration": 4.0,
+            "narration_key": "cta_youtube" if platform == "youtube" else "cta_instagram",
+        },
     ]
 
-    total_duration = sum(s["duration"] for s in scenes)
-    total_frames = int(round(total_duration * FPS))
-    fade_frames = 6  # 0.20 sn yumuşak geçiş
+    with tempfile.TemporaryDirectory(prefix="nobetmatik_av_") as tmp_str:
+        tmp_dir = Path(tmp_str)
+        narration_texts = [SCENE_NARRATIONS[sc["narration_key"]] for sc in scenes]
+        voice_clips = _synthesize_scene_voiceovers(narration_texts, ffmpeg_exe, tmp_dir)
 
-    # Sahne başlangıç/bitiş sürelerini hesapla
-    ranges = []
-    cur = 0.0
-    for sc in scenes:
-        ranges.append((cur, cur + sc["duration"], sc))
-        cur += sc["duration"]
+        for sc, clip in zip(scenes, voice_clips):
+            voice_sec = len(clip) / SAMPLE_RATE
+            sc["duration"] = max(sc["min_duration"], round(voice_sec + 0.65, 2))
 
-    def render_scene_at(sc: dict, local_t: float, global_progress: float) -> Image.Image:
-        if sc["kind"] == "hook":
-            return render_hook_scene(local_t, sc["duration"], global_progress)
-        if sc["kind"] == "cta":
-            return render_cta_scene(local_t, sc["duration"], global_progress, icon_img, platform=platform)
-        return render_feature_scene(
-            local_t=local_t,
-            duration=sc["duration"],
-            progress=global_progress,
-            kicker=sc["kicker"],
-            headline=sc["headline"],
-            subline=sc["subline"],
-            shot_img=sc["shot"],
-            window_title=sc["window_title"],
-            pills=sc["pills"],
-            zoom_start=sc["zoom_start"],
-            zoom_end=sc["zoom_end"],
-            pan_start=sc["pan_start"],
-            pan_end=sc["pan_end"],
-            accent_new=sc["accent_new"],
+        total_duration = sum(s["duration"] for s in scenes)
+        total_frames = int(round(total_duration * FPS))
+        fade_frames = 6  # 0.20 sn yumuşak geçiş
+
+        ranges = []
+        cur = 0.0
+        for sc in scenes:
+            ranges.append((cur, cur + sc["duration"], sc))
+            cur += sc["duration"]
+
+        def render_scene_at(sc: dict, local_t: float, global_progress: float) -> Image.Image:
+            if sc["kind"] == "hook":
+                return render_hook_scene(local_t, sc["duration"], global_progress)
+            if sc["kind"] == "cta":
+                return render_cta_scene(local_t, sc["duration"], global_progress, icon_img, platform=platform)
+            return render_feature_scene(
+                local_t=local_t,
+                duration=sc["duration"],
+                progress=global_progress,
+                kicker=sc["kicker"],
+                headline=sc["headline"],
+                subline=sc["subline"],
+                shot_img=sc["shot"],
+                window_title=sc["window_title"],
+                pills=sc["pills"],
+                zoom_start=sc["zoom_start"],
+                zoom_end=sc["zoom_end"],
+                pan_start=sc["pan_start"],
+                pan_end=sc["pan_end"],
+                accent_new=sc["accent_new"],
+            )
+
+        raw_mp4 = tmp_dir / "raw_video.mp4"
+        wav_path = tmp_dir / "mixed_audio.wav"
+        _mix_and_write_wav(voice_clips, ranges, total_duration, wav_path)
+
+        writer = cv2.VideoWriter(
+            str(raw_mp4),
+            cv2.CAP_MSMF,
+            cv2.VideoWriter_fourcc(*"H264"),
+            FPS,
+            (WIDTH, HEIGHT),
         )
+        if not writer.isOpened():
+            raise RuntimeError("H.264 VideoWriter açılamadı!")
 
-    out_name = "NobetMatik_v2.4.1_YouTube_Shorts.mp4" if platform == "youtube" else "NobetMatik_v2.4.1_Reels.mp4"
-    out_mp4 = DIST_DIR / out_name
-    writer = cv2.VideoWriter(
-        str(out_mp4),
-        cv2.CAP_MSMF,
-        cv2.VideoWriter_fourcc(*"H264"),
-        FPS,
-        (WIDTH, HEIGHT),
-    )
-    if not writer.isOpened():
-        raise RuntimeError("H.264 VideoWriter açılamadı!")
+        try:
+            for frame_idx in range(total_frames):
+                t = frame_idx / FPS
+                progress = frame_idx / max(1, total_frames - 1)
 
-    try:
-        for frame_idx in range(total_frames):
-            t = frame_idx / FPS
-            progress = frame_idx / max(1, total_frames - 1)
+                scene_idx = len(ranges) - 1
+                for i, (s0, s1, _) in enumerate(ranges):
+                    if s0 <= t < s1:
+                        scene_idx = i
+                        break
 
-            scene_idx = len(ranges) - 1
-            for i, (s0, s1, _) in enumerate(ranges):
-                if s0 <= t < s1:
-                    scene_idx = i
-                    break
+                s0, _s1, sc = ranges[scene_idx]
+                local_t = t - s0
+                img = render_scene_at(sc, local_t, progress)
 
-            s0, s1, sc = ranges[scene_idx]
-            local_t = t - s0
-            img = render_scene_at(sc, local_t, progress)
+                frames_into = int(round(local_t * FPS))
+                if scene_idx > 0 and frames_into < fade_frames:
+                    prev_s0, _, prev_sc = ranges[scene_idx - 1]
+                    prev_img = render_scene_at(prev_sc, t - prev_s0, progress)
+                    alpha = (frames_into + 1) / (fade_frames + 1)
+                    img = Image.blend(prev_img, img, alpha)
 
-            # Önceki sahneden ilk fade_frames karede yumuşak çapraz geçiş
-            frames_into = int(round(local_t * FPS))
-            if scene_idx > 0 and frames_into < fade_frames:
-                prev_s0, _, prev_sc = ranges[scene_idx - 1]
-                prev_img = render_scene_at(prev_sc, t - prev_s0, progress)
-                alpha = (frames_into + 1) / (fade_frames + 1)
-                img = Image.blend(prev_img, img, alpha)
+                bgr = cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
+                writer.write(bgr)
+        finally:
+            writer.release()
 
-            bgr = cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
-            writer.write(bgr)
-    finally:
-        writer.release()
+        out_name = "NobetMatik_v2.4.1_YouTube_Shorts.mp4" if platform == "youtube" else "NobetMatik_v2.4.1_Reels.mp4"
+        out_mp4 = DIST_DIR / out_name
+
+        mux_cmd = [
+            ffmpeg_exe,
+            "-y",
+            "-i",
+            str(raw_mp4),
+            "-i",
+            str(wav_path),
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-preset",
+            "fast",
+            "-crf",
+            "20",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-ar",
+            str(SAMPLE_RATE),
+            "-movflags",
+            "+faststart",
+            "-shortest",
+            str(out_mp4),
+        ]
+        subprocess.run(mux_cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     if platform != "youtube":
         out_cover = DIST_DIR / "NobetMatik_v2.4.1_Reels_Kapak.png"
@@ -632,7 +885,7 @@ def generate_reels(platform: str = "instagram"):
         shutil.copy2(out_mp4, desktop_dir / out_mp4.name)
 
     size_mb = out_mp4.stat().st_size / (1024 * 1024)
-    print(f"Video generated ({platform}): {out_mp4} ({size_mb:.2f} MB, {total_frames} frames @ {FPS}fps)")
+    print(f"Video generated ({platform}): {out_mp4} ({size_mb:.2f} MB, {total_duration:.2f}s, {total_frames} frames @ {FPS}fps)")
 
 
 if __name__ == "__main__":
