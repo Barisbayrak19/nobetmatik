@@ -8,6 +8,7 @@ NöbetMatik v2.4.1 Beta — Instagram Reels / YouTube Shorts Tanıtım Videosu (
 """
 from __future__ import annotations
 
+import argparse
 import shutil
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -55,6 +56,7 @@ FONTS = {
     "black_64": _load_font("seguibl.ttf", 64),
     "bold_54": _load_font("segoeuib.ttf", 54),
     "bold_46": _load_font("segoeuib.ttf", 46),
+    "bold_40": _load_font("segoeuib.ttf", 40),
     "bold_36": _load_font("segoeuib.ttf", 36),
     "bold_30": _load_font("segoeuib.ttf", 30),
     "semi_34": _load_font("seguisb.ttf", 34),
@@ -381,7 +383,13 @@ def render_feature_scene(
     return canvas.convert("RGB")
 
 
-def render_cta_scene(local_t: float, duration: float, progress: float, icon_img: Image.Image) -> Image.Image:
+def render_cta_scene(
+    local_t: float,
+    duration: float,
+    progress: float,
+    icon_img: Image.Image,
+    platform: str = "instagram",
+) -> Image.Image:
     canvas = BG_NAVY.convert("RGBA")
     draw_progress_and_chrome(canvas, progress, dark=True)
 
@@ -410,10 +418,25 @@ def render_cta_scene(local_t: float, duration: float, progress: float, icon_img:
     if p3 > 0:
         cta_box = Image.new("RGBA", (WIDTH, 320), (0, 0, 0, 0))
         cd = ImageDraw.Draw(cta_box)
-        cd.rounded_rectangle([66, 0, 940, 126], radius=18, fill=(*COLOR_BLUE, 255))
-        cd.text((98, 26), "Ücretsiz İndirme Linki Profilde", font=FONTS["bold_46"], fill=(*COLOR_WHITE, 255))
-        cd.text((98, 160), "Biyografideki bağlantıya dokunun", font=FONTS["semi_34"], fill=(191, 219, 254, 255))
-        cd.text((98, 214), "@nobetmatik  •  Açık Kaynak Masaüstü Uygulaması", font=FONTS["reg_28"], fill=(148, 163, 184, 255))
+        if platform == "youtube":
+            btn_text = "Ücretsiz İndirme Linki Açıklamada"
+            sub_text = "Açıklama ve sabitlenmiş yorumdaki bağlantıya dokunun"
+            foot_text = "NöbetMatik  •  Açık Kaynak Masaüstü Uygulaması"
+            btn_font = FONTS["bold_40"]
+        else:
+            btn_text = "Ücretsiz İndirme Linki Profilde"
+            sub_text = "Biyografideki bağlantıya dokunun"
+            foot_text = "@nobetmatik  •  Açık Kaynak Masaüstü Uygulaması"
+            btn_font = FONTS["bold_46"]
+
+        cd.rounded_rectangle([66, 0, 956, 126], radius=18, fill=(*COLOR_BLUE, 255))
+        tb = cd.textbbox((0, 0), btn_text, font=btn_font)
+        tw, th = tb[2] - tb[0], tb[3] - tb[1]
+        tx = 66 + (890 - tw) // 2 - tb[0]
+        ty = (126 - th) // 2 - tb[1]
+        cd.text((tx, ty), btn_text, font=btn_font, fill=(*COLOR_WHITE, 255))
+        cd.text((70, 160), sub_text, font=FONTS["semi_28"], fill=(191, 219, 254, 255))
+        cd.text((70, 210), foot_text, font=FONTS["reg_28"], fill=(148, 163, 184, 255))
         paste_alpha(canvas, cta_box, (0, int(980 + 26 * (1 - p3))), p3)
 
     return canvas.convert("RGB")
@@ -448,7 +471,7 @@ def build_cover_image(shot_img: Image.Image, icon_img: Image.Image, out_path: Pa
     canvas.convert("RGB").save(out_path, format="PNG", optimize=True)
 
 
-def generate_reels():
+def generate_reels(platform: str = "instagram"):
     DIST_DIR.mkdir(parents=True, exist_ok=True)
     desktop_dir = Path.home() / "Desktop"
 
@@ -540,7 +563,7 @@ def generate_reels():
         if sc["kind"] == "hook":
             return render_hook_scene(local_t, sc["duration"], global_progress)
         if sc["kind"] == "cta":
-            return render_cta_scene(local_t, sc["duration"], global_progress, icon_img)
+            return render_cta_scene(local_t, sc["duration"], global_progress, icon_img, platform=platform)
         return render_feature_scene(
             local_t=local_t,
             duration=sc["duration"],
@@ -558,7 +581,8 @@ def generate_reels():
             accent_new=sc["accent_new"],
         )
 
-    out_mp4 = DIST_DIR / "NobetMatik_v2.4.1_Reels.mp4"
+    out_name = "NobetMatik_v2.4.1_YouTube_Shorts.mp4" if platform == "youtube" else "NobetMatik_v2.4.1_Reels.mp4"
+    out_mp4 = DIST_DIR / out_name
     writer = cv2.VideoWriter(
         str(out_mp4),
         cv2.CAP_MSMF,
@@ -597,17 +621,22 @@ def generate_reels():
     finally:
         writer.release()
 
-    out_cover = DIST_DIR / "NobetMatik_v2.4.1_Reels_Kapak.png"
-    build_cover_image(shots["weekly"], icon_img, out_cover)
+    if platform != "youtube":
+        out_cover = DIST_DIR / "NobetMatik_v2.4.1_Reels_Kapak.png"
+        build_cover_image(shots["weekly"], icon_img, out_cover)
+        if desktop_dir.exists():
+            shutil.copy2(out_cover, desktop_dir / out_cover.name)
+        print(f"Cover generated: {out_cover}")
 
     if desktop_dir.exists():
         shutil.copy2(out_mp4, desktop_dir / out_mp4.name)
-        shutil.copy2(out_cover, desktop_dir / out_cover.name)
 
     size_mb = out_mp4.stat().st_size / (1024 * 1024)
-    print(f"Reels generated: {out_mp4} ({size_mb:.2f} MB, {total_frames} frames @ {FPS}fps)")
-    print(f"Cover generated: {out_cover}")
+    print(f"Video generated ({platform}): {out_mp4} ({size_mb:.2f} MB, {total_frames} frames @ {FPS}fps)")
 
 
 if __name__ == "__main__":
-    generate_reels()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--platform", choices=["instagram", "youtube"], default="instagram")
+    args = parser.parse_args()
+    generate_reels(platform=args.platform)
